@@ -234,8 +234,8 @@ function requestForm() {
 }
 
 // ---------- post editor (create & edit, with link preview)
-function postEditor(existing) {
-  const b = existing ? bizOf(existing) : myBiz();
+function postEditor(existing, forBiz) {
+  const b = existing ? bizOf(existing) : (forBiz || myBiz());
   if (!b) { toast('Create your business profile first.'); location.hash = '#/community/my-business'; return; }
   const d = existing ? JSON.parse(JSON.stringify(existing)) : {kind: 'post', item_name: '', description: '', price: '', images: [], link_url: '', preview: {}, status: 'published', business_id: b.id, owner_id: S.user.id};
   let showPv = false, busy = '';
@@ -310,25 +310,29 @@ async function renderMyBusiness() {
     + '<section class="cblock"><div class="ch"><h2>Your posts <span class="cnt">' + mine.length + '</span></h2></div><div class="feed">' + (mine.length ? mine.map(p => postCard(p)).join('') : '<div class="empty-c">' + capy('thinking', 'mini') + '<p>No posts yet. Share a product, service or update.</p></div>') + '</div></section>'
     + '<section class="cblock"><div class="ch"><h2>Your courses <span class="cnt">' + myCourses.length + '</span></h2><button class="btn" data-course-new>+ Add course</button></div><div class="cgrid">' + (myCourses.length ? myCourses.map(courseCard).join('') : '<p class="hint">No courses yet.</p>') + '</div></section>');
 }
-function bizEditor(b) {
+function bizEditor(b, asListing) {
+  const listing = b ? !b.owner_id : !!asListing;
+  let busy = false, feat = true;
   const d = b ? JSON.parse(JSON.stringify(b)) : {name: '', category: '', description: '', location: '', contact_number: '', email: '', website_url: '', facebook_url: '', logo_path: '', cover_path: '', photos: [], status: 'active'};
   if (!Array.isArray(d.photos)) d.photos = [];
   const fld = (k, l, o) => '<div class="field"><label for="bz-' + k + '">' + l + (o && o.opt ? ' <span>Optional</span>' : '') + '</label>' + (o && o.area ? '<textarea id="bz-' + k + '" rows="3" maxlength="' + o.max + '">' + esc(d[k]) + '</textarea>' : '<input id="bz-' + k + '" maxlength="' + ((o && o.max) || 120) + '"' + (o && o.type ? ' type="' + o.type + '"' : '') + (o && o.req ? ' required' : '') + ' value="' + esc(d[k]) + '">') + '</div>';
   const draw = () => {
-    modal('<form id="bzForm"><h2>' + (b ? 'Edit business profile' : 'Create business profile') + '</h2>'
+    modal('<form id="bzForm"><h2>' + (listing ? (b ? 'Edit business listing' : 'Add a business listing') : b ? 'Edit business profile' : 'Create business profile') + '</h2>'
+      + (listing ? '<p class="hint">For shops that don’t use Capy HQ. Admins manage the listing and its posts. Paste the website first to fill in the details.</p>' : '')
+      + '<div class="field"><label for="bz-website_url">Website <span>Optional</span></label><div class="linkbox"><input id="bz-website_url" type="url" maxlength="500" placeholder="https://" value="' + esc(d.website_url) + '"><button type="button" class="btn" data-bz-fetch>' + (busy ? 'Getting…' : 'Get preview') + '</button></div></div>'
       + '<div class="grid2">' + fld('name', 'Business name', {req: true, max: 80}) + fld('category', 'Business category', {max: 60}) + '</div>'
       + fld('description', 'Short description', {area: true, max: 1000})
       + '<div class="grid2">' + fld('location', 'Location', {max: 120}) + fld('contact_number', 'Contact number', {max: 60}) + '</div>'
-      + '<div class="grid2">' + fld('email', 'Email address', {opt: true, type: 'email', max: 120}) + fld('website_url', 'Website', {opt: true, type: 'url', max: 500}) + '</div>'
-      + fld('facebook_url', 'Facebook page or profile', {opt: true, type: 'url', max: 500})
+      + '<div class="grid2">' + fld('email', 'Email address', {opt: true, type: 'email', max: 120}) + fld('facebook_url', 'Facebook page or profile', {opt: true, type: 'url', max: 500}) + '</div>'
       + '<div class="grid2"><div class="field"><span class="flabel">Logo</span><div class="row-wrap">' + pic(d.logo_path, 'blogo lg', d.name) + '<label class="btn sm" for="bz-logo">Upload</label><input id="bz-logo" type="file" accept="' + IMG_OK.join(',') + '" hidden></div></div>'
       + '<div class="field"><span class="flabel">Cover photo</span><div class="row-wrap">' + (d.cover_path ? '<img class="covermini" src="' + esc(media(d.cover_path)) + '" alt="">' : '') + '<label class="btn sm" for="bz-cover">Upload</label><input id="bz-cover" type="file" accept="' + IMG_OK.join(',') + '" hidden>' + (d.cover_path ? '<button type="button" class="btn sm danger" data-bz-nocover>Remove</button>' : '') + '</div></div></div>'
       + '<div class="field"><span class="flabel">Business pictures <span>' + d.photos.length + ' of 8</span></span><div class="thumbs">' + d.photos.map((src, i) => '<span class="th"><img src="' + esc(media(src)) + '" alt=""><button type="button" class="rm" data-bz-rmimg="' + i + '" aria-label="Remove picture">×</button></span>').join('') + (d.photos.length < 8 ? '<label class="th add" for="bz-photos">+<input id="bz-photos" type="file" accept="' + IMG_OK.join(',') + '" multiple hidden></label>' : '') + '</div></div>'
       + (isAdminUp() && b ? '<div class="field"><label for="bz-status">Visibility</label><select id="bz-status"><option value="active"' + (d.status === 'active' ? ' selected' : '') + '>Shown in Local Finds</option><option value="hidden"' + (d.status === 'hidden' ? ' selected' : '') + '>Hidden</option></select></div>' : '')
-      + '<div class="row-end"><button type="button" class="btn" data-mclose>Cancel</button><button class="btn primary" type="submit">Save profile</button></div></form>');
+      + (listing && !b ? '<label class="check"><input type="checkbox" id="bz-feat"' + (feat ? ' checked' : '') + '> Feature it in Local Finds and The Circle right away</label>' : '')
+      + '<div class="row-end"><button type="button" class="btn" data-mclose>Cancel</button><button class="btn primary" type="submit">' + (listing && !b ? 'Add listing' : 'Save profile') + '</button></div></form>');
     wideModal();
     const f = $('#bzForm');
-    const sync = () => ['name', 'category', 'description', 'location', 'contact_number', 'email', 'website_url', 'facebook_url', 'status'].forEach(k => { const el = $('#bz-' + k); if (el) d[k] = el.value; });
+    const sync = () => { ['name', 'category', 'description', 'location', 'contact_number', 'email', 'website_url', 'facebook_url', 'status'].forEach(k => { const el = $('#bz-' + k); if (el) d[k] = el.value; }); const fe = $('#bz-feat'); if (fe) feat = fe.checked; };
     f.addEventListener('input', sync);
     f.addEventListener('change', async e => {
       sync(); const files = Array.from(e.target.files || []);
@@ -340,7 +344,18 @@ function bizEditor(b) {
     });
     f.addEventListener('click', e => { const t = e.target.closest('button'); if (!t) return; sync();
       if (t.dataset.bzRmimg !== undefined) { d.photos.splice(Number(t.dataset.bzRmimg), 1); draw(); }
-      else if ('bzNocover' in t.dataset) { d.cover_path = ''; draw(); } });
+      else if ('bzNocover' in t.dataset) { d.cover_path = ''; draw(); }
+      else if ('bzFetch' in t.dataset) {
+        const url = d.website_url.trim(); if (!safeURL(url)) { toast('Enter a website that starts with https://'); return; }
+        busy = true; draw();
+        fetchPreview(url).then(r => {
+          if (!d.name.trim() && (r.site || r.title)) d.name = (r.site || r.title).slice(0, 80);
+          if (!d.description.trim() && r.description) d.description = r.description.slice(0, 1000);
+          if (!d.cover_path && safeURL(r.image)) d.cover_path = r.image.slice(0, 600);
+          if (r.url && safeURL(r.url)) d.website_url = r.url.slice(0, 500);
+          toast('Details filled in from the website. Check them and add contact info and location.');
+        }).catch(err => toast(err.message)).finally(() => { busy = false; draw(); });
+      } });
     f.addEventListener('submit', async e => {
       e.preventDefault(); sync();
       for (const k of ['website_url', 'facebook_url']) if (d[k].trim() && !safeURL(d[k])) { toast('Links must start with https:// or http://'); return; }
@@ -348,8 +363,12 @@ function bizEditor(b) {
         website_url: d.website_url.trim(), facebook_url: d.facebook_url.trim(), logo_path: d.logo_path, cover_path: d.cover_path, photos: d.photos};
       if (isAdminUp() && b) row.status = d.status;
       try {
-        if (b) await api.q(sb().from('businesses').update(row).eq('id', b.id)); else await api.q(sb().from('businesses').insert(row));
-        closeModal(); toast('Business profile saved.'); await load(true); H.route();
+        if (b) await api.q(sb().from('businesses').update(row).eq('id', b.id));
+        else if (listing) {
+          const nb = await api.q(sb().from('businesses').insert(Object.assign(row, {owner_id: null})).select().single());
+          if (feat && nb && nb.id) await api.rpc('set_featured', {k: 'business', ids: C.featured.filter(f => f.kind === 'business').map(f => f.ref_id).concat([nb.id])});
+        } else await api.q(sb().from('businesses').insert(row));
+        closeModal(); toast(listing && !b ? (feat ? 'Listing added and featured.' : 'Listing added.') : 'Business profile saved.'); await load(true); H.route();
       } catch (err) { toast(errMsg(err)); }
     });
   };
@@ -470,13 +489,13 @@ async function renderAdmin(m) {
       + (done.length ? '<details class="card"><summary>Reviewed requests (' + done.length + ')</summary>' + done.map(reqCard).join('') + '</details>' : '');
   } else if (C.adminTab === 'businesses') {
     const owners = O.owners;
-    body = '<div class="tablewrap"><table><thead><tr><th>Business</th><th>Owner</th><th>Status</th><th class="num">Posts</th><th class="num">Courses</th><th></th></tr></thead><tbody>'
+    body = '<div class="row-end" style="margin-bottom:12px"><button class="btn primary" data-biz-edit="listing">+ Add business listing</button></div><div class="tablewrap"><table><thead><tr><th>Business</th><th>Owner</th><th>Status</th><th class="num">Posts</th><th class="num">Courses</th><th></th></tr></thead><tbody>'
       + (C.biz.length ? C.biz.map(b => { const o = owners.find(x => x.user_id === b.owner_id) || {}; return '<tr><td><span class="client">' + pic(b.logo_path, 'logo', b.name) + '<span>' + esc(b.name) + '<br><span class="hint">' + esc(b.category) + '</span></span></span></td>'
-        + '<td>' + esc(o.user_name || 'Admin') + (o.revoked ? ' <span class="pill warn">Access revoked</span>' : '') + '</td><td>' + (b.status === 'active' ? '<span class="pill ok">Shown</span>' : '<span class="pill warn">Hidden</span>') + '</td>'
+        + '<td>' + (!b.owner_id ? '<span class="pill">Admin listing</span>' : esc(o.user_name || 'Admin')) + (o.revoked ? ' <span class="pill warn">Access revoked</span>' : '') + '</td><td>' + (b.status === 'active' ? '<span class="pill ok">Shown</span>' : '<span class="pill warn">Hidden</span>') + '</td>'
         + '<td class="num">' + C.posts.filter(p => p.business_id === b.id).length + '</td><td class="num">' + C.courses.filter(c => c.publisher_id === b.owner_id).length + '</td>'
         + '<td><div class="row-wrap"><button class="btn sm" data-biz-edit="' + esc(b.id) + '">Edit</button><button class="btn sm" data-biz-posts="' + esc(b.id) + '">Posts</button>' + (b.status === 'active' ? featBtn('business', b.id) : '') + '<button class="btn sm" data-biz-toggle="' + esc(b.id) + '">' + (b.status === 'active' ? 'Hide' : 'Show') + '</button>'
         + (o.user_id ? (o.revoked ? '<button class="btn sm" data-bo-restore="' + esc(o.user_id) + '">Restore access</button>' : '<button class="btn sm danger" data-bo-revoke="' + esc(o.user_id) + '" data-name="' + esc(o.user_name) + '">Revoke access</button>') : '')
-        + '<button class="btn sm danger" data-biz-del="' + esc(b.id) + '" data-name="' + esc(b.name) + '">Remove</button></div></td></tr>'; }).join('') : '<tr><td colspan="6"><span class="hint">No businesses yet. They appear here once you approve a request.</span></td></tr>')
+        + '<button class="btn sm danger" data-biz-del="' + esc(b.id) + '" data-name="' + esc(b.name) + '">Remove</button></div></td></tr>'; }).join('') : '<tr><td colspan="6"><span class="hint">No businesses yet. Add a listing, invite a Business user, or approve a request.</span></td></tr>')
       + '</tbody></table></div>';
   } else if (C.adminTab === 'featured') {
     body = '<div class="cols3">' + featPanel('business') + featPanel('product') + featPanel('course') + '</div>';
@@ -538,7 +557,7 @@ function bizPosts(bid) {
   const b = C.biz.find(x => x.id === bid); if (!b) return;
   const list = C.posts.filter(p => p.business_id === bid);
   modal('<h2>' + esc(b.name) + ': posts <span class="cnt">' + list.length + '</span></h2><div class="ppl">' + (list.length ? list.map(p => '<div class="pp"><div class="nm">' + esc(p.item_name || (p.description || '').slice(0, 60) || 'Post') + '<small>' + esc(KIND[p.kind]) + ' · ' + (p.status === 'published' ? 'Published' : 'Hidden') + '</small></div><button class="btn sm" data-post-edit="' + esc(p.id) + '">Edit</button><button class="btn sm" data-post-toggle="' + esc(p.id) + '">' + (p.status === 'published' ? 'Hide' : 'Show') + '</button><button class="btn sm danger" data-post-del="' + esc(p.id) + '">Delete</button></div>').join('') : '<p class="hint">No posts.</p>')
-    + '</div><div class="row-end"><button class="btn" data-mclose>Close</button></div>');
+    + '</div><div class="row-end">' + (!b.owner_id && isAdminUp() ? '<button class="btn primary" data-post-for="' + esc(b.id) + '">+ New post</button>' : '') + '<button class="btn" data-mclose>Close</button></div>');
   wideModal();
 }
 
@@ -556,7 +575,8 @@ document.addEventListener('click', async e => {
   if (d.postEdit) { const p = C.posts.find(x => x.id === d.postEdit); if (p) postEditor(p); return; }
   if (d.postDel) { confirmBox('Delete this post?', 'It disappears from Local Finds for everyone. This can’t be undone.', 'Delete post', async () => { await api.q(sb().from('business_posts').delete().eq('id', d.postDel)); toast('Post deleted.'); await load(true); H.route(); }); return; }
   if (d.postToggle) { const p = C.posts.find(x => x.id === d.postToggle); if (!p) return; try { await api.q(sb().from('business_posts').update({status: p.status === 'published' ? 'hidden' : 'published'}).eq('id', p.id)); await load(true); closeModal(); bizPosts(p.business_id); } catch (er) { toast(errMsg(er)); } return; }
-  if (d.bizEdit) { bizEditor(d.bizEdit === 'new' ? null : C.biz.find(x => x.id === d.bizEdit)); return; }
+  if (d.bizEdit) { bizEditor(d.bizEdit === 'new' || d.bizEdit === 'listing' ? null : C.biz.find(x => x.id === d.bizEdit), d.bizEdit === 'listing'); return; }
+  if (d.postFor) { postEditor(null, C.biz.find(x => x.id === d.postFor)); return; }
   if (d.bizPosts) { bizPosts(d.bizPosts); return; }
   if (d.bizToggle) { const b = C.biz.find(x => x.id === d.bizToggle); if (!b) return; try { await api.q(sb().from('businesses').update({status: b.status === 'active' ? 'hidden' : 'active'}).eq('id', b.id)); await load(true); renderAdmin(); } catch (er) { toast(errMsg(er)); } return; }
   if (d.bizDel) { confirmBox('Remove ' + d.name + '?', 'This deletes the business profile with all its posts. Their courses stay. This can’t be undone.', 'Remove business', async () => { await api.q(sb().from('businesses').delete().eq('id', d.bizDel)); toast('Business removed.'); await load(true); renderAdmin(); }); return; }
