@@ -77,6 +77,8 @@ async function boot() {
   sb = window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseAnonKey, {auth: {persistSession: true, autoRefreshToken: true, detectSessionInUrl: false}});
   let session = null;
   try { session = (await sb.auth.getSession()).data.session; } catch (e) {}
+  const lk = location.hash.match(/^#\/login\/([0-9a-f-]{36})$/i);
+  if (lk) { signInWithLink(lk[1], session); return; }
   if (!session) {
     const r = await sb.auth.signInAnonymously();
     if (r.error) { gate('Can’t open the calendar', /anonymous/i.test(r.error.message || '') ? 'Anonymous sign-ins are turned off in Supabase. Turn on “Allow anonymous sign-ins” under Authentication › Sign In / Providers, then reload.' : esc(r.error.message || 'Check your connection and reload.')); return; }
@@ -86,6 +88,41 @@ async function boot() {
   S.name = read('cc-name') || '';
   if (!S.name) { renderName(); return; }
   await afterName();
+}
+// Personal sign-in links (#/login/<key>): there are no passwords, so the link is how a person opens their account in a new browser.
+async function signInWithLink(key, session) {
+  const go = async () => {
+    gate('Signing you in…', 'One moment.');
+    try {
+      const {data, error} = await sb.rpc('login_with_key', {k: key});
+      if (error) throw error;
+      if (!data || !data.email) { gate('This sign-in link doesn’t work anymore', 'It may have been replaced with a new one. Ask your admin for your current link.'); return; }
+      const r = await sb.auth.signInWithPassword({email: data.email, password: data.password});
+      if (r.error) throw r.error;
+      if (data.name) { try { localStorage.setItem('cc-name', data.name); } catch (e) {} }
+      try { sessionStorage.removeItem('cc-as'); } catch (e) {}
+      history.replaceState(null, '', base() + '#/'); location.reload();
+    } catch (e) { gate('Couldn’t sign you in', esc(e.message || 'Check your connection and try the link again.')); }
+  };
+  if (session && read('cc-name')) {
+    $('#app').innerHTML = '<div class="center"><div class="card gate"><h1>Switch this browser to another account?</h1><p class="hint">This browser is signed in as <b>' + esc(read('cc-name')) + '</b>. Opening this sign-in link switches it to the linked account. To come back, open your own sign-in link.</p><div class="row-end"><button class="btn" id="lkNo">Stay as ' + esc(read('cc-name')) + '</button><button class="btn primary" id="lkYes">Switch account</button></div></div></div>';
+    $('#lkNo').onclick = () => { history.replaceState(null, '', base() + '#/'); location.reload(); };
+    $('#lkYes').onclick = go;
+  } else go();
+}
+const loginURL = k => base() + '#/login/' + k;
+async function showLoginLink(uid, name) {
+  const self = uid === S.user.id;
+  let k; try { k = await api.rpc('get_login_link', {uid}); } catch (e) { toast(errMsg(e)); return; }
+  const draw = () => {
+    modal('<h2>' + (self ? 'Your sign-in link' : esc(name) + '’s sign-in link') + '</h2><p class="hint">' + (self ? 'Open this link on another browser or your phone to use your account there.' : 'Send this to ' + esc(name) + '. Opening it signs that browser in as them, with no password.') + ' Keep it private: anyone with the link can use the account.</p>'
+      + '<div class="field"><label for="lk-url">Sign-in link</label><div class="linkbox"><input id="lk-url" readonly value="' + esc(loginURL(k)) + '"><button class="btn primary" data-copy="#lk-url">Copy</button></div></div>'
+      + '<p class="hint">If the link was shared with the wrong person, make a new one. The old link stops working; browsers already signed in stay signed in.</p>'
+      + '<div class="row-end"><button class="btn danger" id="lkReset">Make a new link</button><button class="btn primary" data-mclose>Done</button></div>');
+    $('#lkReset').onclick = () => confirmBox('Make a new sign-in link?', 'The current link will stop working.', 'Make new link', async () => {
+      try { k = await api.rpc('reset_login_link', {uid}); toast('New link made. Send it again.'); setTimeout(draw, 50); } catch (e) { toast(errMsg(e)); } });
+  };
+  draw();
 }
 async function afterName() {
   sb.rpc('hello', {my_name: S.name}).then(() => {}, () => {});
@@ -195,7 +232,7 @@ function sidebar(active) {
         + (S.realRole === 'superadmin' ? '<option value="">Super admin (you)</option><option value="admin"' + (!S.as && S.role === 'admin' ? ' selected' : '') + '>Any admin</option><option value="user"' + (!S.as && S.role === 'user' ? ' selected' : '') + '>Any user</option>' : '<option value="">Admin (you)</option>')
         + (S.as ? '<option value="person" selected>' + esc(S.as.name) + '</option>' : '') + '<option value="pick">A specific person…</option></select></label>' : '')
     + '<div class="me"><span class="av">' + esc(initials(S.name)) + '</span><span class="t"><b>' + esc(S.name) + '</b><span class="role ' + S.role + '">' + ROLE_LABEL[S.role] + '</span></span></div>'
-    + '<div class="row-wrap" style="padding:0 6px"><button class="linkbtn" data-rename>Change name</button></div></div>';
+    + '<div class="row-wrap" style="padding:0 6px"><button class="linkbtn" data-rename>Change name</button>' + ((S.realRole === 'user' || S.realRole === 'admin' || S.realRole === 'superadmin') && !S.preview ? '<button class="linkbtn" data-mylink>My sign-in link</button>' : '') + '</div></div>';
   return h;
 }
 function userNav(active) {
@@ -376,7 +413,7 @@ async function renderAdmins() {
   shell('admins', 'Admins', 'Only you, the super admin, can add or remove admins.', '',
     '<div class="cols"><div class="col"><div class="card"><h2>Admins <span class="cnt">' + T.admins.length + '</span></h2><p class="hint">Admins see every client calendar, create calendars, add and remove users up to their limit, choose each user’s features, and post announcements to users.</p><div class="ppl">'
     + (T.admins.length ? T.admins.map(a => personRow(a, 'Has added ' + a.used + ' of ' + a.max_users + ' users · seen ' + esc(ago(a.last_seen)),
-        '<button class="btn sm" data-limit="' + esc(a.id) + '" data-name="' + esc(a.name) + '" data-max="' + a.max_users + '">User limit</button><button class="btn sm" data-viewas-person="' + esc(a.id) + '">View as</button><button class="btn sm danger" data-rm-admin="' + esc(a.id) + '" data-name="' + esc(a.name) + '">Remove</button>')).join('') : '<p class="hint">No admins yet. Add one on the right.</p>')
+        '<button class="btn sm primary" data-login="' + esc(a.id) + '" data-name="' + esc(a.name) + '">Sign-in link</button><button class="btn sm" data-limit="' + esc(a.id) + '" data-name="' + esc(a.name) + '" data-max="' + a.max_users + '">User limit</button><button class="btn sm" data-viewas-person="' + esc(a.id) + '">View as</button><button class="btn sm danger" data-rm-admin="' + esc(a.id) + '" data-name="' + esc(a.name) + '">Remove</button>')).join('') : '<p class="hint">No admins yet. Add one on the right.</p>')
     + '</div></div><div class="card"><h2>Super admins <span class="cnt">' + T.supers.length + '</span></h2><div class="ppl">' + T.supers.map(s => personRow(s, 'Super admin · seen ' + esc(ago(s.last_seen)))).join('') + '</div>'
     + '<p class="hint">To use super admin in another browser, open this site with <b>#/super</b> at the end of the address and enter your super admin code. The sign-in isn’t linked anywhere in the app.</p></div></div>'
     + '<div class="col"><form class="card" id="addAdmin"><h2>Add an admin</h2><p class="hint">You’ll get a one-time invite link. Send it to them; they open it, enter their name and become an admin.</p>'
@@ -399,7 +436,7 @@ async function renderUsers() {
     + (T.users.length ? T.users.map(u => { const off = FEATS.filter(f => u.features && u.features[f[0]] === false).map(f => f[1]);
         return personRow(u, u.calendars.length + ' of ' + CLIENT_CAP + ' clients' + (u.calendars.length ? ': ' + u.calendars.slice(0, 3).map(c => esc(c.name)).join(', ') + (u.calendars.length > 3 ? '…' : '') : '') + ' · seen ' + esc(ago(u.last_seen))
           + (off.length ? '<br><span class="pill warn">Off: ' + esc(off.join(', ')) + '</span>' : '') + ' ' + (u.business ? '<span class="pill ok">Business user</span>' : '<span class="pill">Regular user</span>'),
-          '<button class="btn sm" data-features="' + esc(u.id) + '">Edit access</button><button class="btn sm" data-edit-user="' + esc(u.id) + '">Calendars</button><button class="btn sm" data-viewas-person="' + esc(u.id) + '">View as</button><button class="btn sm danger" data-rm-user="' + esc(u.id) + '" data-name="' + esc(u.name) + '">Remove</button>'); }).join('') : '<p class="hint">No users yet. Add one on the right.</p>')
+          '<button class="btn sm primary" data-login="' + esc(u.id) + '" data-name="' + esc(u.name) + '">Sign-in link</button><button class="btn sm" data-features="' + esc(u.id) + '">Edit access</button><button class="btn sm" data-edit-user="' + esc(u.id) + '">Calendars</button><button class="btn sm" data-viewas-person="' + esc(u.id) + '">View as</button><button class="btn sm danger" data-rm-user="' + esc(u.id) + '" data-name="' + esc(u.name) + '">Remove</button>'); }).join('') : '<p class="hint">No users yet. Add one on the right.</p>')
     + '</div></div>' + (S.role === 'admin' ? '<div class="card"><h2>Admins <span class="cnt">' + (T.admins.length + T.supers.length) + '</span></h2><div class="ppl">' + T.supers.map(s => personRow(s, 'Super admin')).join('') + T.admins.map(a => personRow(a, 'Admin')).join('') + '</div><p class="hint">Only the super admin can add or remove admins.</p></div>' : '') + '</div>'
     + '<div class="col"><form class="card" id="addUser"><h2>Add a user</h2><p class="hint">Choose the account type and tools, then send them the one-time invite link. Calendars are optional; users can add their own clients later.</p>'
     + (S.limit ? '<p class="' + (S.limit.used >= S.limit.max ? 'pill warn' : 'hint') + '">You’ve added ' + S.limit.used + ' of ' + S.limit.max + ' users' + (S.limit.used >= S.limit.max ? '. Ask the super admin to raise your limit.' : '.') + '</p>' : '')
@@ -1067,6 +1104,7 @@ function route() {
   closeModal(); const lb = $('#lb'); if (lb) lb.remove();
   const h = location.hash || '#/';
   let m;
+  if ((m = h.match(/^#\/login\/([0-9a-f-]{36})$/i))) { signInWithLink(m[1], {user: S.user}); return; }
   if ((m = h.match(/^#\/join\/([0-9a-f-]{36})/i))) return renderJoin(m[1]);
   if ((m = h.match(/^#\/invite\/([0-9a-f-]{36})/i))) return renderInvite(m[1]);
   if (h === '#/super') return renderSuper();
@@ -1117,6 +1155,8 @@ document.addEventListener('click', e => {
   else if ('viewasOff' in d) { endViewAs(); toast('Back to your own view.'); location.hash = '#/'; route(); }
   else if (d.viewasPerson) viewAsPerson(d.viewasPerson);
   else if (d.features) editFeatures(d.features);
+  else if (d.login) showLoginLink(d.login, d.name || '');
+  else if ('mylink' in d) showLoginLink(S.user.id, S.name);
   else if (d.limit) editLimit(d.limit, d.name, d.max);
   else if ('rename' in d) { store('cc-name', null); S.name = ''; renderName(); }
   else if (d.view) { location.hash = '#/c/' + S.ws.id + (d.view === 'list' ? '/list' : ''); }
