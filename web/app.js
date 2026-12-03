@@ -335,7 +335,7 @@ function renderAnnouncements() {
 function renderAnnList() {
   const el = $('#annList'); if (!el) return;
   const list = visibleAnns(); $('#annCnt').textContent = list.length;
-  const mine = a => S.role === 'superadmin' || (S.role === 'admin' && a.audience === 'users');
+  const mine = a => S.realRole === 'superadmin' || (S.role === 'admin' && a.audience === 'users' && a.created_by === S.user.id);
   el.innerHTML = list.length ? list.map(a => annCard(a, 'list') + (mine(a) ? '<div class="row-wrap"><label class="switch go"><input type="checkbox" data-ann-active="' + esc(a.id) + '"' + (a.active ? ' checked' : '') + '><span class="track"></span><span>' + (a.active ? 'Showing' : 'Hidden') + '</span></label><button class="btn sm danger" data-ann-del="' + esc(a.id) + '">Delete</button></div>' : '')).join('')
     : '<p class="hint">No announcements yet.</p>';
 }
@@ -400,7 +400,7 @@ async function renderCommand() {
     '<div class="kpis">' + kpi('Admins', A.length, inv.length + ' invite' + (inv.length === 1 ? '' : 's') + ' waiting') + kpi('Users', T.users.length, 'across all admins')
     + kpi('User seats used', used + ' of ' + seats, full ? full + ' admin' + (full === 1 ? ' is' : 's are') + ' at their limit' : 'Room to grow') + kpi('Live announcements', live.length, 'to admins') + '</div>'
     + '<div class="cols"><div class="col"><div class="card"><div class="ch"><h2>Admins <span class="cnt">' + A.length + '</span></h2><a class="linkbtn" href="#/admins">Manage</a></div>'
-    + (A.length ? '<div class="ppl">' + A.map(a => personRow(a, '<span class="seatcell">' + bar(a.used, a.max_users) + '<span>' + a.used + ' of ' + a.max_users + ' users</span></span>Seen ' + esc(ago(a.last_seen)),
+    + (A.length ? '<div class="ppl">' + A.map(a => personRow(a, '<span class="seatcell">' + bar(a.used, a.max_users) + '<span>' + a.used + ' of ' + a.max_users + ' users · ' + (a.calendars || 0) + ' calendars</span></span>Seen ' + esc(ago(a.last_seen)),
         '<button class="btn sm primary" data-login="' + esc(a.id) + '" data-name="' + esc(a.name) + '">Sign-in link</button><button class="btn sm" data-limit="' + esc(a.id) + '" data-name="' + esc(a.name) + '" data-max="' + a.max_users + '">User limit</button><button class="btn sm" data-viewas-person="' + esc(a.id) + '">View as</button>')).join('') + '</div>'
       : '<div class="empty-c small">' + capy('happy', 'mini') + '<p>No admins yet. Add your first admin to start handing out work.</p><a class="btn primary" href="#/admins">+ Add admin</a></div>')
     + '</div></div><div class="col"><div class="card"><div class="ch"><h2>Announcements to admins <span class="cnt">' + toAdmins.length + '</span></h2><a class="linkbtn" href="#/announcements">All announcements</a></div>'
@@ -435,20 +435,33 @@ function inviteBox(inv) {
     + '<div class="linkbox"><input readonly value="' + esc(inviteURL(inv.token)) + '" aria-label="Invite link" id="inv-' + esc(inv.token) + '"><button class="btn sm primary" data-copy="#inv-' + esc(inv.token) + '">Copy</button><button class="btn sm danger" data-revoke="' + esc(inv.token) + '">Cancel</button></div>'
     + '<p class="hint">Made ' + esc(ago(inv.created_at)) + (inv.by ? ' by ' + esc(inv.by) : '') + '. Works once: whoever opens it first gets the access.</p></div>';
 }
+const adminPick = (kind, id, cur, admins) => '<select class="apick" data-' + kind + '="' + esc(id) + '" aria-label="Admin"><option value="">Unassigned</option>' + admins.map(a => '<option value="' + esc(a.id) + '"' + (a.id === cur ? ' selected' : '') + '>' + esc(a.name) + '</option>').join('') + '</select>';
+document.addEventListener('change', async e => {
+  const t = e.target; if (!t.classList || !t.classList.contains('apick')) return;
+  const adm = t.value || null;
+  try {
+    if (t.dataset.assignUser) await api.rpc('assign_user_admin', {uid: t.dataset.assignUser, adm});
+    else if (t.dataset.assignCal) await api.rpc('assign_calendar_admin', {ws: t.dataset.assignCal, adm});
+    toast(adm ? 'Moved to ' + t.options[t.selectedIndex].text + '.' : 'Now unassigned.'); renderAdmins();
+  } catch (err) { toast(errMsg(err)); renderAdmins(); }
+});
 async function renderAdmins() {
   if (S.role !== 'superadmin') { denied(); return; }
   shell('admins', 'Admins', 'Only you, the super admin, can add or remove admins.', '', '<p class="hint">Loading…</p>');
   await loadTeam(); if (!S.team || location.hash !== '#/admins') return;
   const T = S.team, inv = T.invites.filter(i => i.kind === 'admin');
   shell('admins', 'Admins', 'Only you, the super admin, can add or remove admins.', '',
-    '<div class="cols"><div class="col"><div class="card"><h2>Admins <span class="cnt">' + T.admins.length + '</span></h2><p class="hint">Admins see every client calendar, create calendars, add and remove users up to their limit, choose each user’s features, and post announcements to users.</p><div class="ppl">'
-    + (T.admins.length ? T.admins.map(a => personRow(a, 'Has added ' + a.used + ' of ' + a.max_users + ' users · seen ' + esc(ago(a.last_seen)),
+    '<div class="cols"><div class="col"><div class="card"><h2>Admins <span class="cnt">' + T.admins.length + '</span></h2><p class="hint">Each admin is a separate account: they only see their own client calendars, their own users and their own announcements. They can add users up to their limit.</p><div class="ppl">'
+    + (T.admins.length ? T.admins.map(a => personRow(a, a.used + ' of ' + a.max_users + ' users · ' + (a.calendars || 0) + ' client calendar' + (a.calendars === 1 ? '' : 's') + ' · seen ' + esc(ago(a.last_seen)),
         '<button class="btn sm primary" data-login="' + esc(a.id) + '" data-name="' + esc(a.name) + '">Sign-in link</button><button class="btn sm" data-limit="' + esc(a.id) + '" data-name="' + esc(a.name) + '" data-max="' + a.max_users + '">User limit</button><button class="btn sm" data-viewas-person="' + esc(a.id) + '">View as</button><button class="btn sm danger" data-rm-admin="' + esc(a.id) + '" data-name="' + esc(a.name) + '">Remove</button>')).join('') : '<p class="hint">No admins yet. Send an admin invite (on the right), make someone below an admin, or use <b>View as › Any admin</b> to look around.</p>')
     + '</div></div><div class="card"><h2>Super admins <span class="cnt">' + T.supers.length + '</span></h2><div class="ppl">' + T.supers.map(s => personRow(s, 'Super admin · seen ' + esc(ago(s.last_seen)))).join('') + '</div>'
     + '<p class="hint">To use super admin in another browser, copy <b>My sign-in link</b> at the bottom of the sidebar, or open this site with <b>#/super</b> at the end of the address and enter your super admin code.</p></div>'
-    + '<div class="card"><h2>Everyone else on the team <span class="cnt">' + T.users.length + '</span></h2><p class="hint">Users and older accounts that work on calendars. Copy anyone’s sign-in link, or make them an admin.</p><div class="ppl">'
+    + '<div class="card"><h2>Users by admin <span class="cnt">' + T.users.length + '</span></h2><p class="hint">Each admin only sees their own users. Choose who each person belongs to; the unassigned calendars they work on move with them.</p><div class="ppl">'
     + (T.users.length ? T.users.map(u => personRow(u, (u.business ? 'Business user' : 'User') + ' · ' + u.calendars.length + ' calendar' + (u.calendars.length === 1 ? '' : 's') + (u.calendars.length ? ': ' + u.calendars.slice(0, 2).map(c => esc(c.name)).join(', ') + (u.calendars.length > 2 ? '…' : '') : '') + ' · seen ' + esc(ago(u.last_seen)),
-        '<button class="btn sm primary" data-login="' + esc(u.id) + '" data-name="' + esc(u.name) + '">Sign-in link</button><button class="btn sm" data-make-admin="' + esc(u.id) + '" data-name="' + esc(u.name) + '">Make admin</button>')).join('') : '<p class="hint">No users yet.</p>')
+        adminPick('assign-user', u.id, u.admin_id, T.admins) + '<button class="btn sm primary" data-login="' + esc(u.id) + '" data-name="' + esc(u.name) + '">Sign-in link</button><button class="btn sm" data-make-admin="' + esc(u.id) + '" data-name="' + esc(u.name) + '">Make admin</button>')).join('') : '<p class="hint">No users yet.</p>')
+    + '</div></div>'
+    + '<div class="card"><h2>Client calendars by admin <span class="cnt">' + T.calendars.length + '</span></h2><p class="hint">Each admin only sees the client calendars that belong to them. Unassigned ones are only visible to you and the people already working on them.</p><div class="ppl">'
+    + (T.calendars.length ? T.calendars.map(c => '<div class="pp"><div class="nm">' + esc(c.name) + '<small>' + (c.admin_id ? 'Belongs to ' + esc((T.admins.find(a => a.id === c.admin_id) || {}).name || 'an admin') : 'Unassigned') + '</small></div>' + adminPick('assign-cal', c.id, c.admin_id, T.admins) + '</div>').join('') : '<p class="hint">No client calendars yet.</p>')
     + '</div></div></div>'
     + '<div class="col"><form class="card" id="addAdmin"><h2>Add an admin</h2><p class="hint">You’ll get a one-time invite link. Send it to them; they open it, enter their name and become an admin.</p>'
     + '<div class="field"><label for="ad-name">Who is it for?</label><input id="ad-name" maxlength="80" placeholder="e.g. Maria (ops lead)"></div><div class="row-end"><button class="btn primary" type="submit">Create admin invite</button></div></form>'

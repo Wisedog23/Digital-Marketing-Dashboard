@@ -491,3 +491,4 @@ details.card summary{cursor:pointer;font-weight:600}
 .pill.bad{background:#FDECEA;color:#B42318;border-color:#F5C2BD}
 .tplcheck{margin-top:8px;border-style:dashed;font-weight:600}
 .tplbox{margin-top:8px;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--surface-2)}
+.apick{min-height:32px;padding:4px 8px;font-size:13px;max-width:160px}
