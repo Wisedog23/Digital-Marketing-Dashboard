@@ -485,3 +485,9 @@ details.card summary{cursor:pointer;font-weight:600}
 .cols3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;align-items:start}
 @media (max-width:1300px){.cols3{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:900px){.cols3{grid-template-columns:minmax(0,1fr)}}
+.seatcell{display:flex;align-items:center;gap:8px;white-space:nowrap}
+.seat{display:inline-block;width:90px;height:8px;border-radius:99px;background:var(--surface-2);overflow:hidden;border:1px solid var(--line)}
+.seat>span{display:block;height:100%;background:var(--accent);border-radius:99px}.seat>span.full{background:#C0392B}
+.pill.bad{background:#FDECEA;color:#B42318;border-color:#F5C2BD}
+.tplcheck{margin-top:8px;border-style:dashed;font-weight:600}
+.tplbox{margin-top:8px;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--surface-2)}

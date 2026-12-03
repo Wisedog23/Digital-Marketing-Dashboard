@@ -214,7 +214,11 @@ function sidebar(active) {
       + '</nav>';
   } else {
     h += '<nav class="nav" aria-label="Main">';
-    if (r === 'superadmin' || r === 'admin') {
+    if (r === 'superadmin') {
+      h += '<p class="nav-h">Command center</p>' + navLink('#/', 'dash', 'Overview', active === 'home')
+        + '<p class="nav-h">People</p>' + navLink('#/admins', 'shield', 'Admins', active === 'admins')
+        + '<p class="nav-h">Communication</p>' + navLink('#/announcements', 'mega', 'Announcements', active === 'anns', annBadge);
+    } else if (r === 'admin') {
       h += '<p class="nav-h">Overview</p>' + navLink('#/', 'dash', 'Dashboard', active === 'home') + navLink('#/calendars', 'cal', 'Client calendars', active === 'cals')
         + '<p class="nav-h">People</p>' + (r === 'superadmin' ? navLink('#/admins', 'shield', 'Admins', active === 'admins') : '') + navLink('#/users', 'users', 'Users', active === 'users')
         + '<p class="nav-h">Communication</p>' + navLink('#/announcements', 'mega', 'Announcements', active === 'anns', annBadge)
@@ -309,7 +313,7 @@ function renderAnnouncements() {
     + '<div class="grid2"><div class="field"><label for="a-aud">Send to</label>' + (S.role === 'superadmin' ? '<select id="a-aud"><option value="admins">Admins</option><option value="users">Users</option></select>' : '<input id="a-aud" value="Users" disabled>') + '</div>'
     + '<label class="switch"><input type="checkbox" id="a-urg"><span class="track"></span><span><b>Urgent</b><small id="a-urg-s">Shows as a yellow banner</small></span></label></div>'
     + '<div class="row-end"><button class="btn primary" type="submit">Post announcement</button></div></form>' : '';
-  const intro = S.role === 'superadmin' ? 'Post to your admins or to your users. Urgent announcements show as a red banner, others as yellow.' : S.role === 'admin' ? 'Post to your users. Announcements from the super admin show here too.' : 'Updates from your admins.';
+  const intro = S.role === 'superadmin' ? 'Post to your admins (or to every user). Urgent announcements show as a red banner, others as yellow.' : S.role === 'admin' ? 'Post to your users. Announcements from the super admin show here too.' : 'Updates from your admins.';
   shell('anns', 'Announcements', intro, '', '<div class="cols">' + (form ? '<div class="col">' + form + '</div>' : '') + '<div class="col"><div class="card"><h2>Posted <span class="cnt" id="annCnt">0</span></h2><div class="annrow" id="annList"></div></div></div></div>');
   renderAnnList();
   if (canPost) {
@@ -378,6 +382,31 @@ async function renderHome(which) {
     shell(which === 'cals' ? 'cals' : 'home', S.role === 'user' ? 'Content planner' : which === 'cals' ? 'Client calendars' : 'My calendars', S.role === 'client' ? 'Calendars shared with you for approval' : isAdminUp() ? '' : 'The client calendars you work on', newBtn, calTable(list));
   }
 }
+// ---------------------------------------------------------------- super admin command center
+function superElsewhere() {
+  shell('home', 'Handled by your admins', '', '', '<div class="card"><div class="empty-c">' + capy('thinking', 'mid') + '<h2>Client work is run by your admins</h2><p class="hint">The command center covers admins, their user limits and announcements. To look at calendars, users or Community the way an admin does, choose <b>Any admin</b> or a specific admin under <b>View as</b>.</p><a class="btn primary" href="#/">Back to command center</a></div></div>');
+}
+async function renderCommand() {
+  shell('home', 'Command center', 'Your admins, their user limits and announcements', '', '<p class="hint">Loading…</p>');
+  await loadTeam(); if (!S.team || !(location.hash === '#/' || location.hash === '') || S.role !== 'superadmin') return;
+  const T = S.team, A = T.admins, inv = T.invites.filter(i => i.kind === 'admin');
+  const seats = A.reduce((a, x) => a + (x.max_users || 0), 0), used = A.reduce((a, x) => a + (x.used || 0), 0);
+  const full = A.filter(x => x.used >= x.max_users).length;
+  const toAdmins = (S.anns || []).filter(a => a.audience === 'admins');
+  const live = toAdmins.filter(a => a.active !== false);
+  const kpi = (k, v, n) => '<div class="kpi"><div class="k">' + k + '</div><div class="v">' + v + '</div><div class="n">' + n + '</div></div>';
+  const bar = (u, m) => '<span class="seat"><span style="width:' + (m ? Math.min(100, Math.round(u / m * 100)) : 100) + '%"' + (u >= m ? ' class="full"' : '') + '></span></span>';
+  shell('home', 'Command center', 'Your admins, their user limits and announcements', '<a class="btn" href="#/announcements">New announcement</a><a class="btn primary" href="#/admins">+ Add admin</a>',
+    '<div class="kpis">' + kpi('Admins', A.length, inv.length + ' invite' + (inv.length === 1 ? '' : 's') + ' waiting') + kpi('Users', T.users.length, 'across all admins')
+    + kpi('User seats used', used + ' of ' + seats, full ? full + ' admin' + (full === 1 ? ' is' : 's are') + ' at their limit' : 'Room to grow') + kpi('Live announcements', live.length, 'to admins') + '</div>'
+    + '<div class="cols"><div class="col"><div class="card"><div class="ch"><h2>Admins <span class="cnt">' + A.length + '</span></h2><a class="linkbtn" href="#/admins">Manage</a></div>'
+    + (A.length ? '<div class="ppl">' + A.map(a => personRow(a, '<span class="seatcell">' + bar(a.used, a.max_users) + '<span>' + a.used + ' of ' + a.max_users + ' users</span></span>Seen ' + esc(ago(a.last_seen)),
+        '<button class="btn sm primary" data-login="' + esc(a.id) + '" data-name="' + esc(a.name) + '">Sign-in link</button><button class="btn sm" data-limit="' + esc(a.id) + '" data-name="' + esc(a.name) + '" data-max="' + a.max_users + '">User limit</button><button class="btn sm" data-viewas-person="' + esc(a.id) + '">View as</button>')).join('') + '</div>'
+      : '<div class="empty-c small">' + capy('happy', 'mini') + '<p>No admins yet. Add your first admin to start handing out work.</p><a class="btn primary" href="#/admins">+ Add admin</a></div>')
+    + '</div></div><div class="col"><div class="card"><div class="ch"><h2>Announcements to admins <span class="cnt">' + toAdmins.length + '</span></h2><a class="linkbtn" href="#/announcements">All announcements</a></div>'
+    + (toAdmins.length ? '<div class="ppl">' + toAdmins.slice(0, 5).map(a => '<div class="pp"><span class="pill ' + (a.urgent ? 'bad' : 'warn') + '">' + (a.urgent ? 'Urgent' : 'Notice') + '</span><div class="nm">' + esc(a.title) + '<small>' + esc(fmtWhen(a.created_at)) + (a.active === false ? ' · Hidden' : '') + '</small></div></div>').join('') + '</div>'
+      : '<p class="hint">Nothing posted to admins yet.</p>') + '<div class="row-end"><a class="btn primary" href="#/announcements">Post to admins</a></div></div></div></div>');
+}
 function openNewCal() {
   modal('<form id="ncForm"><h2>New client calendar</h2>'
     + '<div class="field"><label for="nc-name">Client name</label><input id="nc-name" required maxlength="80" placeholder="e.g. Divine Longevity and Wellness"></div>'
@@ -401,6 +430,7 @@ function personRow(p, sub, btns) {
 function inviteBox(inv) {
   return '<div class="inv"><div class="row-wrap"><b style="flex:1">' + esc(inv.label || (inv.kind === 'admin' ? 'New admin' : 'New user')) + '</b><span class="pill' + (inv.business ? ' ok' : '') + '">' + (inv.kind === 'admin' ? 'Admin invite' : inv.business ? 'Business user' : 'Regular user') + '</span></div>'
     + (inv.kind === 'user' && inv.features ? (() => { const off = FEATS.filter(f => inv.features[f[0]] === false).map(f => f[1]); return off.length ? '<p class="hint">Off: ' + esc(off.join(', ')) + '</p>' : ''; })() : '')
+    + (inv.template ? '<p class="hint">New calendar: <b>' + esc(inv.template.name || 'My first client') + '</b>' + (inv.template.from ? ' (from a template)' : ' (standard template)') + '</p>' : '')
     + (inv.calendars && inv.calendars.length ? '<div class="chips">' + inv.calendars.map(n => '<span class="pill">' + esc(n) + '</span>').join('') + '</div>' : '')
     + '<div class="linkbox"><input readonly value="' + esc(inviteURL(inv.token)) + '" aria-label="Invite link" id="inv-' + esc(inv.token) + '"><button class="btn sm primary" data-copy="#inv-' + esc(inv.token) + '">Copy</button><button class="btn sm danger" data-revoke="' + esc(inv.token) + '">Cancel</button></div>'
     + '<p class="hint">Made ' + esc(ago(inv.created_at)) + (inv.by ? ' by ' + esc(inv.by) : '') + '. Works once: whoever opens it first gets the access.</p></div>';
@@ -443,17 +473,25 @@ async function renderUsers() {
     + '<div class="field"><label for="us-name">Who is it for?</label><input id="us-name" maxlength="80" placeholder="e.g. Aikyy (designer)"></div>'
     + '<div class="field"><span class="flabel">Account type</span><div class="types">' + typeOpt('ut', 'regular', true) + typeOpt('ut', 'business', false) + '</div></div>'
     + '<div class="field"><span class="flabel">Features</span><div class="checks">' + FEATS.map(([k, l]) => '<label class="check"><input type="checkbox" name="uf-new" value="' + k + '" checked> ' + l + '</label>').join('') + '</div></div>'
-    + '<div class="field"><span class="flabel">Calendars they can work on <span>Optional</span></span><div class="checks">' + (cals.length ? cals.map(c => '<label class="check"><input type="checkbox" name="uc" value="' + esc(c.id) + '"> ' + esc(c.name) + '</label>').join('') : '<p class="hint">Create a calendar first.</p>') + '</div></div>'
+    + '<div class="field"><span class="flabel">Content calendars</span>'
+    + (cals.length ? '<p class="hint">Give them existing client calendars, start them with a new calendar from a template, or both.</p><div class="checks">' + cals.map(c => '<label class="check"><input type="checkbox" name="uc" value="' + esc(c.id) + '"> ' + esc(c.name) + '</label>').join('') + '</div>' : '<p class="hint">There are no client calendars yet, so start them with one from a template.</p>')
+    + '<div><label class="check tplcheck"><input type="checkbox" id="us-tpl"' + (cals.length ? '' : ' checked') + '> <span>Add a new calendar from a template</span></label></div>'
+    + '<div class="tplbox" id="tplBox"' + (cals.length ? ' hidden' : '') + '><div class="grid2"><div class="field"><label for="us-tname">Client name</label><input id="us-tname" maxlength="80" placeholder="My first client"></div>'
+    + '<div class="field"><label for="us-tfrom">Template</label><select id="us-tfrom"><option value="">Standard 90-day calendar</option>' + cals.map(c => '<option value="' + esc(c.id) + '">Same setup as ' + esc(c.name) + '</option>').join('') + '</select></div></div>'
+    + '<p class="hint">The new calendar starts empty. A template copies the title, themes, CTA, hashtags and posting time, not the posts.</p></div></div>'
     + '<div class="row-end"><button class="btn primary" type="submit"' + (S.limit && S.limit.used >= S.limit.max ? ' disabled' : '') + '>Create user invite</button></div></form>'
     + '<div class="card"><h2>Waiting to be accepted <span class="cnt">' + inv.length + '</span></h2>' + (inv.length ? inv.map(inviteBox).join('') : '<p class="hint">No open user invites.</p>') + '</div></div></div>');
   wireTypes($('#addUser'), 'ut', 'uf-new');
+  $('#us-tpl').addEventListener('change', e => { $('#tplBox').hidden = !e.target.checked; if (e.target.checked) $('#us-tname').focus(); });
   $('#addUser').addEventListener('submit', async e => {
     e.preventDefault();
     const ids = Array.from(document.querySelectorAll('input[name=uc]:checked')).map(x => x.value);
-    if (ids.length > CLIENT_CAP) { toast('A user can work on up to ' + CLIENT_CAP + ' client calendars.'); return; }
     const feats = {}; document.querySelectorAll('input[name=uf-new]').forEach(x => { feats[x.value] = x.checked; });
     const biz = (document.querySelector('input[name=ut]:checked') || {}).value === 'business';
-    try { await api.rpc('create_invite', {kind: 'user', label: $('#us-name').value.trim(), calendars: ids, features: feats, business: biz}); await refreshAccess(); toast('User invite created. Copy the link and send it.'); renderUsers(); }
+    const tpl = $('#us-tpl').checked ? {name: $('#us-tname').value.trim(), from: $('#us-tfrom').value || null} : null;
+    if (!ids.length && !tpl) { toast('Pick a calendar, or add a new one from a template.'); return; }
+    if (ids.length + (tpl ? 1 : 0) > CLIENT_CAP) { toast('A user can work on up to ' + CLIENT_CAP + ' client calendars.'); return; }
+    try { await api.rpc('create_invite', {kind: 'user', label: $('#us-name').value.trim(), calendars: ids, features: feats, business: biz, template: tpl}); await refreshAccess(); toast('User invite created. Copy the link and send it.'); renderUsers(); }
     catch (err) { toast(errMsg(err)); }
   });
 }
@@ -502,7 +540,7 @@ function editLimit(id, name, max) {
     + '<div class="row-end"><button type="button" class="btn" data-mclose>Cancel</button><button class="btn primary" type="submit">Save limit</button></div></form>');
   $('#alForm').addEventListener('submit', async e => {
     e.preventDefault();
-    try { await api.rpc('set_admin_limit', {uid: id, n: Math.round(Number($('#al-n').value))}); closeModal(); toast('Limit saved.'); renderAdmins(); } catch (err) { toast(errMsg(err)); }
+    try { await api.rpc('set_admin_limit', {uid: id, n: Math.round(Number($('#al-n').value))}); closeModal(); toast('Limit saved.'); route(); } catch (err) { toast(errMsg(err)); }
   });
 }
 function confirmBox(title, text, btn, fn) {
@@ -1108,6 +1146,7 @@ function route() {
   if ((m = h.match(/^#\/join\/([0-9a-f-]{36})/i))) return renderJoin(m[1]);
   if ((m = h.match(/^#\/invite\/([0-9a-f-]{36})/i))) return renderInvite(m[1]);
   if (h === '#/super') return renderSuper();
+  if (S.role === 'superadmin' && /^#\/(calendars|users|c\/|community)/.test(h)) return superElsewhere();
   if ((m = h.match(/^#\/c\/([0-9a-f-]{36})(?:\/(list|approvals|settings))?/i))) return openCalendar(m[1], m[2]);
   if (S.wsChan) { sb.removeChannel(S.wsChan); S.wsChan = null; }
   S.ws = null; S.open = null; const dw = $('#drawerWrap'); if (dw) dw.remove();
@@ -1120,6 +1159,7 @@ function route() {
   if (h === '#/focus') return renderFocus();
   if (h === '#/sops') return renderSops();
   if (S.role === 'user') return renderUserHome();
+  if (S.role === 'superadmin') return renderCommand();
   return renderHome();
 }
 document.addEventListener('click', e => {
