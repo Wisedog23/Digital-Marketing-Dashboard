@@ -41,7 +41,10 @@ const IC = {
   back: '<path d="M15 5 8 12l7 7"/>',
   menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
   warn: '<path d="M12 4 2.8 19.5h18.4L12 4Z"/><path d="M12 10v4.2M12 17.2v.1"/>',
-  down: '<path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19.5h14"/>'
+  down: '<path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19.5h14"/>',
+  timer: '<circle cx="12" cy="13" r="7.5"/><path d="M12 9v4l2.5 2M9.5 2.5h5M12 2.5v3"/>',
+  folder: '<path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2v-10Z"/>',
+  plan: '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 9.5h16M8 3v4M16 3v4M8 13.5l1.8 1.8L13 12"/>'
 };
 const ico = k => '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">' + IC[k] + '</svg>';
 
@@ -124,9 +127,9 @@ function navLink(href, icon, label, active, badge) {
 }
 function sidebar(active) {
   const r = S.role, ws = S.ws && location.hash.startsWith('#/c/') ? S.ws : null;
-  const annN = visibleAnns().filter(a => a.active && !dismissed().includes(a.id)).length;
-  const annBadge = annN ? '<span class="nb' + (visibleAnns().some(a => a.active && a.urgent && !dismissed().includes(a.id)) ? ' hot' : '') + '">' + annN + '</span>' : '';
-  let h = '<div class="brand"><span class="mark">' + ico('cal') + '</span><b>' + esc(APP) + '</b></div>';
+  const annN = visibleAnns().filter(a => a.active).length;
+  const annBadge = annN ? '<span class="nb' + (visibleAnns().some(a => a.active && a.urgent) ? ' hot' : '') + '">' + annN + '</span>' : '';
+  let h = '<div class="brand"><img class="capy mark" src="capy/happy.webp" alt=""><b>' + esc(APP) + '</b></div>';
   if (ws) {
     const id = ws.id, pend = S.posts.filter(p => !isApproved(p)).length;
     h += '<a class="acct" href="#/">' + logoHTML(ws) + '<span class="t"><b>' + esc(ws.name) + '</b><small>' + (r === 'client' ? 'Your calendar' : '‹ All calendars') + '</small></span></a>'
@@ -135,7 +138,8 @@ function sidebar(active) {
       + navLink('#/c/' + id + '/approvals', 'check', 'Approvals', active === 'wapp', pend && r !== 'client' ? '<span class="nb">' + pend + '</span>' : '')
       + (isTeam() && canEditWs() ? '<button data-share>' + ico('link') + '<span class="nl">Share with client</span></button>' : '')
       + (isAdminUp() ? navLink('#/c/' + id + '/settings', 'gear', 'Calendar settings', active === 'wset') : '')
-      + (isTeam() ? '<p class="nav-h">Workspace</p>' + navLink('#/', 'dash', r === 'user' ? 'My calendars' : 'Dashboard', false) + navLink('#/announcements', 'mega', 'Announcements', false, annBadge) : '')
+      + (r === 'user' ? '<p class="nav-h">My workspace</p>' + navLink('#/', 'dash', 'Dashboard', false) + navLink('#/planner', 'plan', 'Planner', false) + navLink('#/focus', 'timer', 'Focus timer', false) + navLink('#/sops', 'folder', 'SOP library', false) + navLink('#/calendars', 'cal', 'Content planner', false) + navLink('#/announcements', 'mega', 'Announcements', false, annBadge)
+        : isTeam() ? '<p class="nav-h">Workspace</p>' + navLink('#/', 'dash', 'Dashboard', false) + navLink('#/announcements', 'mega', 'Announcements', false, annBadge) : '')
       + '</nav>';
   } else {
     h += '<nav class="nav" aria-label="Main">';
@@ -144,7 +148,8 @@ function sidebar(active) {
         + '<p class="nav-h">People</p>' + (r === 'superadmin' ? navLink('#/admins', 'shield', 'Admins', active === 'admins') : '') + navLink('#/users', 'users', 'Users', active === 'users')
         + '<p class="nav-h">Communication</p>' + navLink('#/announcements', 'mega', 'Announcements', active === 'anns', annBadge);
     } else if (r === 'user') {
-      h += navLink('#/', 'cal', 'My calendars', active === 'home') + navLink('#/announcements', 'mega', 'Announcements', active === 'anns', annBadge);
+      h += '<p class="nav-h">My workspace</p>' + navLink('#/', 'dash', 'Dashboard', active === 'home') + navLink('#/planner', 'plan', 'Planner', active === 'planner') + navLink('#/focus', 'timer', 'Focus timer', active === 'focus') + navLink('#/sops', 'folder', 'SOP library', active === 'sops')
+        + '<p class="nav-h">Clients</p>' + navLink('#/calendars', 'cal', 'Content planner', active === 'cals') + navLink('#/announcements', 'mega', 'Announcements', active === 'anns', annBadge);
     } else {
       h += navLink('#/', 'cal', 'My calendars', active === 'home');
     }
@@ -159,12 +164,13 @@ function sidebar(active) {
 function shell(active, title, sub, actions, body) {
   const viewbar = S.realRole === 'superadmin' && S.role !== 'superadmin'
     ? '<div class="viewbar"><span class="grow">You’re viewing the app as <b>' + ROLE_LABEL[S.role] + '</b>. Changes you make still count as you.</span><button class="btn sm primary" data-viewas-off>Back to super admin</button></div>' : '';
-  $('#app').innerHTML = '<div class="shell"><aside class="side" id="side">' + sidebar(active) + '</aside><div class="side-scrim" id="sideScrim" hidden></div>'
+  $('#app').innerHTML = '<div id="ticker" class="ticker" hidden></div><div class="shell"><aside class="side" id="side">' + sidebar(active) + '</aside><div class="side-scrim" id="sideScrim" hidden></div>'
     + '<div class="main"><header class="topbar"><div class="tb"><button class="menu" id="menuBtn" aria-label="Open menu">' + ico('menu') + '</button>'
-    + '<div class="t"><h1 tabindex="-1" id="pageTitle">' + esc(title) + '</h1>' + (sub ? '<p>' + esc(sub) + '</p>' : '') + '</div><div class="row-wrap">' + (actions || '') + '</div></div></header>'
-    + '<div class="content">' + viewbar + '<div class="anns" id="anns"></div>' + body + '</div></div></div>';
-  renderBanners();
+    + '<div class="t"><h1 tabindex="-1" id="pageTitle">' + esc(title) + '</h1>' + (sub ? '<p>' + esc(sub) + '</p>' : '') + '</div><div class="row-wrap">' + (S.role === 'user' ? '<a class="pomochip" id="pomoChip" href="#/focus" hidden><img src="capy/focusing.webp" alt=""><span></span></a>' : '') + (actions || '') + '</div></div></header>'
+    + '<div class="content">' + viewbar + body + '</div></div></div>';
+  renderTicker();
   document.title = title + ' · ' + APP;
+  if (S.role === 'user') pomoPaint();
 }
 function denied() { shell('', 'Not available', '', '', '<div class="empty">This page isn’t available with your access. <a href="#/">Go home</a></div>'); }
 
@@ -177,7 +183,7 @@ function visibleAnns() {
 async function loadAnns() {
   if (!['superadmin', 'admin', 'user'].includes(S.realRole)) { S.anns = []; return; }
   try { S.anns = await api.q(sb.from('announcements').select('*').order('created_at', {ascending: false})); } catch (e) { S.anns = []; }
-  renderBanners(); refreshSideBadges();
+  renderTicker(); refreshSideBadges();
   if (location.hash.startsWith('#/announcements')) renderAnnList();
 }
 function subscribeAnns() {
@@ -192,18 +198,29 @@ function annCard(a, mode) {
     + '<p class="m">' + (a.audience === 'admins' ? 'To admins' : 'To users') + (a.created_at ? ' · ' + esc(fmtWhen(a.created_at)) : '') + (a.active === false ? ' · Hidden' : '') + '</p></div>'
     + (mode === 'banner' ? '<button class="x" data-dismiss="' + esc(a.id) + '" aria-label="Dismiss">×</button>' : '') + '</div>';
 }
-function renderBanners() {
-  const el = $('#anns'); if (!el) return;
-  if (!isTeam() || location.hash.startsWith('#/announcements')) { el.innerHTML = ''; return; }
-  const d = dismissed(), list = visibleAnns().filter(a => a.active && !d.includes(a.id));
-  el.innerHTML = list.slice(0, 3).map(a => annCard(a, 'banner')).join('') + (list.length > 3 ? '<a href="#/announcements">See all ' + list.length + ' announcements</a>' : '');
+function renderTicker() {
+  const el = $('#ticker'); if (!el) return;
+  const list = isTeam() ? visibleAnns().filter(a => a.active) : [];
+  const sig = list.map(a => a.id + (a.updated_at || '')).join('|');
+  let off = ''; try { off = sessionStorage.getItem('cc-tk-off') || ''; } catch (e) {}
+  const show = !!list.length && off !== sig;
+  el.hidden = !show; document.documentElement.style.setProperty('--tk', show ? '40px' : '0px');
+  if (!show) { el.innerHTML = ''; return; }
+  const urgent = list.some(a => a.urgent);
+  el.className = 'ticker' + (urgent ? ' urgent' : ''); el.dataset.sig = sig;
+  const item = (a, hid) => '<a class="tk-item" href="#/announcements"' + (hid ? ' tabindex="-1"' : '') + '>' + (a.urgent ? '<span class="tk-tag u">Urgent</span>' : urgent ? '<span class="tk-tag">Notice</span>' : '') + '<b>' + esc(a.title) + '</b>' + (a.body ? '<span class="tk-b"> ' + esc(String(a.body).replace(/\s+/g, ' ').slice(0, 220)) + '</span>' : '') + '</a>';
+  const seq = hid => list.map(a => item(a, hid)).join('<span class="tk-sep" aria-hidden="true">✦</span>') + '<span class="tk-sep" aria-hidden="true">✦</span>';
+  const len = list.reduce((n, a) => n + (a.title || '').length + Math.min(220, (a.body || '').length), 0);
+  el.innerHTML = '<span class="tk-label">' + ico(urgent ? 'warn' : 'mega') + '<span class="hide-sm">' + (urgent ? 'Urgent' : 'Announcements') + '</span></span>'
+    + '<div class="tk-view"><div class="tk-track" style="--dur:' + Math.max(16, Math.round(len * 0.2)) + 's"><span class="tk-run">' + seq(false) + '</span><span class="tk-run" aria-hidden="true">' + seq(true) + '</span></div></div>'
+    + '<button class="tk-x" data-tk-off aria-label="Hide the announcements banner">×</button>';
 }
 function refreshSideBadges() {
   const side = $('#side'); if (!side) return;
   const act = side.querySelector('[aria-current="page"]'), key = act ? act.getAttribute('href') : '';
   side.innerHTML = sidebar(keyFor(key));
 }
-const keyFor = href => ({'#/': 'home', '#/calendars': 'cals', '#/admins': 'admins', '#/users': 'users', '#/announcements': 'anns'})[href] || (href && /\/list$/.test(href) ? 'wlist' : href && /\/approvals$/.test(href) ? 'wapp' : href && /\/settings$/.test(href) ? 'wset' : href && href.startsWith('#/c/') ? 'wcal' : '');
+const keyFor = href => ({'#/': 'home', '#/calendars': 'cals', '#/admins': 'admins', '#/users': 'users', '#/announcements': 'anns', '#/planner': 'planner', '#/focus': 'focus', '#/sops': 'sops'})[href] || (href && /\/list$/.test(href) ? 'wlist' : href && /\/approvals$/.test(href) ? 'wapp' : href && /\/settings$/.test(href) ? 'wset' : href && href.startsWith('#/c/') ? 'wcal' : '');
 
 function renderAnnouncements() {
   if (!isTeam()) { denied(); return; }
@@ -270,7 +287,7 @@ async function renderHome(which) {
       + kpi('Client approved', T.approved, (T.posts ? Math.round(T.approved / T.posts * 100) : 0) + '% of all posts') + kpi('Waiting on clients', T.posts - T.approved, 'posts not yet approved')
       + kpi('Comments', T.comments, 'across all calendars') + '</div><h2 style="font-size:17px">Client calendars</h2>' + calTable(list));
   } else {
-    shell(which === 'cals' ? 'cals' : 'home', which === 'cals' ? 'Client calendars' : 'My calendars', S.role === 'client' ? 'Calendars shared with you for approval' : isAdminUp() ? '' : 'The client calendars you work on', newBtn, calTable(list));
+    shell(which === 'cals' ? 'cals' : 'home', S.role === 'user' ? 'Content planner' : which === 'cals' ? 'Client calendars' : 'My calendars', S.role === 'client' ? 'Calendars shared with you for approval' : isAdminUp() ? '' : 'The client calendars you work on', newBtn, calTable(list));
   }
 }
 function openNewCal() {
@@ -664,6 +681,275 @@ function renderSettings() {
   });
 }
 
+// ---------------------------------------------------------------- capybara art (the user's own sticker set)
+const CAPY_MSG = {ready: 'Ready to focus!', start: 'Focus time!', focusing: 'Working on it…', deep: 'Stay focused!', pause: 'Need a quick break?', short: 'Relax a bit…', long: 'Rest and recharge!', reward: 'Nice work! Here’s a carrot 🥕', streak: 'Great streak!', goal: 'You did it today! 🎉'};
+const capy = (name, cls, alt) => '<img class="capy ' + (cls || '') + '" src="capy/' + name + '.webp" alt="' + esc(alt || '') + '" draggable="false">';
+const COLORS = ['capy', 'yuzu', 'leaf', 'sky', 'rose'];
+const COLOR_LABEL = {capy: 'Caramel', yuzu: 'Yuzu', leaf: 'Leaf', sky: 'Sky', rose: 'Rose'};
+const safeURL = u => /^https?:\/\//i.test(String(u || '').trim()) ? String(u).trim() : '';
+const hostOf = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (e) { return ''; } };
+const userOnly = () => S.role === 'user';
+
+// ---------------------------------------------------------------- Pomodoro engine (runs in the background on every page)
+const POMO_KEY = 'capy-pomo';
+const P = Object.assign({mode: 'focus', focus: 25, short: 5, long: 15, goal: 8, auto: false, running: false, endAt: 0, left: 25 * 60, round: 0, label: '', startedAt: null, last: ''},
+  (() => { try { return JSON.parse(read(POMO_KEY) || '{}') || {}; } catch (e) { return {}; } })());
+const F = {today: 0, minutes: 0, week: [], loaded: false};
+const pomoSave = () => store(POMO_KEY, JSON.stringify(P));
+const modeMin = m => Math.max(1, Math.min(180, Number(P[m]) || ({focus: 25, short: 5, long: 15})[m]));
+const pomoLeft = () => P.running ? Math.max(0, Math.round((P.endAt - Date.now()) / 1000)) : P.left;
+const mmss = s => pad(Math.floor(s / 60)) + ':' + pad(s % 60);
+function pomoPose() {
+  const left = pomoLeft(), total = modeMin(P.mode) * 60;
+  if (!P.running && P.last && left === total) return P.last;
+  if (P.mode === 'short') return P.running ? 'short' : left < total ? 'pause' : 'short';
+  if (P.mode === 'long') return P.running ? 'long' : left < total ? 'pause' : 'long';
+  if (!P.running) return left < total ? 'pause' : F.today >= P.goal ? 'goal' : 'ready';
+  const gone = total - left;
+  return gone < 120 ? 'start' : left <= 300 ? 'deep' : 'focusing';
+}
+function pomoStart() { if (P.running) return; if (P.left <= 0) P.left = modeMin(P.mode) * 60; P.running = true; P.endAt = Date.now() + P.left * 1000; P.startedAt = P.startedAt || new Date().toISOString(); P.last = ''; pomoSave(); pomoPaint(); }
+function pomoPause() { if (!P.running) return; P.left = pomoLeft(); P.running = false; pomoSave(); pomoPaint(); }
+function pomoReset() { P.running = false; P.left = modeMin(P.mode) * 60; P.startedAt = null; P.last = ''; pomoSave(); pomoPaint(); }
+function pomoMode(m) { P.mode = m; P.running = false; P.left = modeMin(m) * 60; P.startedAt = null; P.last = ''; pomoSave(); pomoPaint(); if (location.hash === '#/focus') renderFocus(); }
+function chime() {
+  try { const A = window.AudioContext || window.webkitAudioContext; const ctx = new A(); [0, .22, .44].forEach((t, i) => { const o = ctx.createOscillator(), g = ctx.createGain(); o.frequency.value = [660, 880, 990][i]; o.connect(g); g.connect(ctx.destination); g.gain.setValueAtTime(.0001, ctx.currentTime + t); g.gain.exponentialRampToValueAtTime(.25, ctx.currentTime + t + .02); g.gain.exponentialRampToValueAtTime(.0001, ctx.currentTime + t + .35); o.start(ctx.currentTime + t); o.stop(ctx.currentTime + t + .4); }); } catch (e) {}
+}
+function pomoDone(skipped) {
+  const was = P.mode, mins = modeMin(was);
+  if (!skipped) chime();
+  if (was === 'focus' && !skipped) {
+    P.round += 1; F.today += 1; F.minutes += mins;
+    sb.from('pomodoro_sessions').insert({minutes: mins, label: String(P.label || '').slice(0, 120), started_at: P.startedAt || new Date().toISOString()}).then(() => loadFocusStats());
+    P.last = F.today >= P.goal ? 'goal' : P.round % 4 === 0 ? 'streak' : 'reward';
+    toast(P.last === 'goal' ? 'Daily goal reached. You did it today!' : P.last === 'streak' ? 'Four in a row. Time for a long break!' : 'Focus session done. Here’s a carrot 🥕');
+  } else if (!skipped) { toast('Break over. Ready to focus?'); P.last = ''; }
+  else P.last = '';
+  const next = was === 'focus' ? (P.round > 0 && P.round % 4 === 0 && !skipped ? 'long' : 'short') : 'focus';
+  P.mode = next; P.left = modeMin(next) * 60; P.startedAt = null; P.running = false;
+  pomoSave();
+  if (P.auto && !skipped) pomoStart();
+  if (location.hash === '#/focus') renderFocus(); else pomoPaint();
+}
+function pomoPaint() {
+  const left = pomoLeft(), total = modeMin(P.mode) * 60, pose = pomoPose();
+  document.querySelectorAll('[data-pomo-time]').forEach(el => { el.textContent = mmss(left); });
+  document.querySelectorAll('[data-pomo-go]').forEach(el => { el.textContent = P.running ? 'Pause' : left < total ? 'Resume' : 'Start'; });
+  document.querySelectorAll('[data-pomo-pose]').forEach(el => { if (el.dataset.pose !== pose) { el.dataset.pose = pose; el.src = 'capy/' + pose + '.webp'; } });
+  document.querySelectorAll('[data-pomo-msg]').forEach(el => { el.textContent = CAPY_MSG[pose]; });
+  const ring = $('#pomoRing'); if (ring) ring.style.setProperty('--p', String(1 - left / total));
+  const chip = $('#pomoChip');
+  if (chip) { const show = userOnly() && (P.running || left < total) && location.hash !== '#/focus'; chip.hidden = !show; if (show) chip.lastChild.textContent = (P.running ? '' : 'Paused · ') + mmss(left); }
+  if (userOnly() && P.running) document.title = mmss(left) + ' · ' + (P.mode === 'focus' ? 'Focus' : 'Break');
+}
+setInterval(() => { if (P.running && pomoLeft() <= 0) pomoDone(false); else if (P.running || $('#pomoChip')) pomoPaint(); }, 1000);
+async function loadFocusStats() {
+  const since = new Date(); since.setHours(0, 0, 0, 0); since.setDate(since.getDate() - 6);
+  try {
+    const rows = await api.q(sb.from('pomodoro_sessions').select('started_at,minutes').gte('started_at', since.toISOString()).order('started_at'));
+    const days = []; for (let i = 6; i >= 0; i--) { const d = new Date(); d.setDate(d.getDate() - i); days.push({d: ymd(d), n: 0, m: 0}); }
+    rows.forEach(r => { const k = ymd(new Date(r.started_at)), x = days.find(y => y.d === k); if (x) { x.n++; x.m += r.minutes; } });
+    F.week = days; F.today = days[6].n; F.minutes = days[6].m; F.loaded = true;
+  } catch (e) { F.loaded = true; }
+  if (location.hash === '#/focus') paintFocusStats();
+  const h = $('#homeFocusN'); if (h) h.textContent = F.today + ' of ' + P.goal;
+}
+
+function renderFocus() {
+  if (!userOnly()) { denied(); return; }
+  const tab = (m, l) => '<button data-pomo-mode="' + m + '" aria-pressed="' + (P.mode === m) + '">' + l + '</button>';
+  const pose = pomoPose();
+  shell('focus', 'Focus timer', 'Work in focused sprints with short breaks in between', '',
+    '<div class="focusgrid"><section class="card timer"><div class="seg" role="group" aria-label="Timer mode">' + tab('focus', 'Focus') + tab('short', 'Short break') + tab('long', 'Long break') + '</div>'
+    + '<div class="ring" id="pomoRing" style="--p:' + (1 - pomoLeft() / (modeMin(P.mode) * 60)) + '"><div class="ring-in"><img class="capy pose" data-pomo-pose data-pose="' + pose + '" src="capy/' + pose + '.webp" alt="">'
+    + '<div class="tbig" data-pomo-time aria-live="off">' + mmss(pomoLeft()) + '</div><div class="tmsg" data-pomo-msg>' + CAPY_MSG[pose] + '</div></div></div>'
+    + '<div class="field" style="width:min(420px,100%)"><label for="pomoLabel">What are you working on?</label><input id="pomoLabel" maxlength="120" value="' + esc(P.label) + '" placeholder="e.g. NJ Furniture captions, week 2"></div>'
+    + '<div class="row-wrap" style="justify-content:center"><button class="btn primary lg" data-pomo-go>Start</button><button class="btn" data-pomo-reset>Reset</button><button class="btn" data-pomo-skip>Skip</button></div>'
+    + '<div class="dots" aria-label="Round ' + ((P.round % 4) + 1) + ' of 4">' + [0, 1, 2, 3].map(i => '<i class="' + (i < P.round % 4 ? 'on' : '') + '"></i>').join('') + '<span class="hint">Long break after 4 focus sessions</span></div></section>'
+    + '<div class="col"><section class="card"><h2>Today</h2><div class="kpis two"><div class="kpi"><div class="k">Focus sessions</div><div class="v" id="fsN">' + F.today + '</div><div class="n">Goal: ' + P.goal + ' a day</div></div><div class="kpi"><div class="k">Minutes focused</div><div class="v" id="fsM">' + F.minutes + '</div><div class="n">Today</div></div></div>'
+    + '<div class="goalbar"><i id="fsG" style="width:' + Math.min(100, Math.round(F.today / P.goal * 100)) + '%"></i></div><h3>Last 7 days</h3><div class="weekbars" id="fsW"></div></section>'
+    + '<form class="card" id="pomoSet"><h2>Settings</h2><div class="grid3"><div class="field"><label for="ps-f">Focus (min)</label><input id="ps-f" type="number" min="1" max="180" value="' + modeMin('focus') + '"></div><div class="field"><label for="ps-s">Short break</label><input id="ps-s" type="number" min="1" max="60" value="' + modeMin('short') + '"></div><div class="field"><label for="ps-l">Long break</label><input id="ps-l" type="number" min="1" max="90" value="' + modeMin('long') + '"></div></div>'
+    + '<div class="grid2"><div class="field"><label for="ps-g">Daily goal (sessions)</label><input id="ps-g" type="number" min="1" max="24" value="' + P.goal + '"></div><label class="switch go"><input type="checkbox" id="ps-a"' + (P.auto ? ' checked' : '') + '><span class="track"></span><span><b>Auto-start next</b><small>Breaks and focus roll on by themselves</small></span></label></div>'
+    + '<div class="row-end"><button class="btn" type="submit">Save settings</button></div></form></div></div>');
+  pomoPaint(); paintFocusStats();
+  $('#pomoLabel').addEventListener('input', e => { P.label = e.target.value; pomoSave(); });
+  $('#pomoSet').addEventListener('submit', e => {
+    e.preventDefault();
+    const n = (id, lo, hi, d) => Math.max(lo, Math.min(hi, Math.round(Number($(id).value) || d)));
+    P.focus = n('#ps-f', 1, 180, 25); P.short = n('#ps-s', 1, 60, 5); P.long = n('#ps-l', 1, 90, 15); P.goal = n('#ps-g', 1, 24, 8); P.auto = $('#ps-a').checked;
+    if (!P.running) P.left = modeMin(P.mode) * 60;
+    pomoSave(); toast('Timer settings saved.'); renderFocus();
+  });
+  if (!F.loaded) loadFocusStats();
+}
+function paintFocusStats() {
+  const w = $('#fsW'); if (!w) return;
+  $('#fsN').textContent = F.today; $('#fsM').textContent = F.minutes; $('#fsG').style.width = Math.min(100, Math.round(F.today / P.goal * 100)) + '%';
+  const max = Math.max(P.goal, ...F.week.map(x => x.n), 1);
+  w.innerHTML = F.week.map(x => '<div class="wb"><span class="wv">' + x.n + '</span><span class="wbar"><i style="height:' + Math.round(x.n / max * 100) + '%"></i></span><span class="wl">' + esc(parse(x.d).toLocaleDateString('en-US', {weekday: 'short'})) + '</span></div>').join('');
+}
+
+// ---------------------------------------------------------------- day planner
+const PL = {items: [], loaded: false, month: ymd(new Date()).slice(0, 7), sel: ymd(new Date())};
+async function loadPlanner() {
+  try { PL.items = await api.q(sb.from('planner_items').select('*').order('date').order('time')); } catch (e) { PL.items = []; toast(errMsg(e)); }
+  PL.loaded = true;
+}
+const byTime = (a, b) => (a.time || '99') < (b.time || '99') ? -1 : (a.time || '99') > (b.time || '99') ? 1 : 0;
+const itemsOn = d => PL.items.filter(i => i.date === d).sort(byTime);
+function planItem(i, compact) {
+  return '<div class="pitem c-' + esc(i.color) + (i.done ? ' done' : '') + '"><label class="pchk"><input type="checkbox" data-pl-done="' + esc(i.id) + '"' + (i.done ? ' checked' : '') + ' aria-label="Mark ' + esc(i.title) + ' done"></label>'
+    + '<button class="pbody" data-pl-edit="' + esc(i.id) + '"><span class="ptime">' + esc(i.time || 'Any time') + '</span><span class="ptitle">' + esc(i.title) + '</span>' + (!compact && i.notes ? '<span class="pnote">' + esc(i.notes) + '</span>' : '') + '</button></div>';
+}
+async function renderPlanner() {
+  if (!userOnly()) { denied(); return; }
+  if (!PL.loaded) { shell('planner', 'Planner', '', '', '<p class="hint">Loading…</p>'); await loadPlanner(); if (location.hash !== '#/planner') return; }
+  const [y, m] = PL.month.split('-').map(Number), first = new Date(y, m - 1, 1), off = (first.getDay() + 6) % 7, weeks = Math.ceil((off + new Date(y, m, 0).getDate()) / 7), today = ymd(new Date());
+  let cells = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(d => '<div class="dow">' + d + '</div>').join('');
+  for (let k = 0; k < weeks * 7; k++) {
+    const d = new Date(y, m - 1, 1 - off + k), ds = ymd(d), list = itemsOn(ds);
+    cells += '<button class="pday' + (d.getMonth() === m - 1 ? '' : ' out') + (ds === today ? ' today' : '') + (ds === PL.sel ? ' sel' : '') + '" data-pl-day="' + ds + '" aria-label="' + esc(nice(ds)) + ', ' + list.length + ' plans"><span class="dn">' + d.getDate() + '</span>'
+      + list.slice(0, 3).map(i => '<span class="pdot c-' + esc(i.color) + (i.done ? ' done' : '') + '">' + esc(i.title) + '</span>').join('') + (list.length > 3 ? '<span class="more">+' + (list.length - 3) + ' more</span>' : '') + '</button>';
+  }
+  const sel = itemsOn(PL.sel), open = sel.filter(i => !i.done).length;
+  shell('planner', 'Planner', 'Plan your days, then tick things off', '<button class="btn" data-pl-today>Today</button>',
+    '<div class="plangrid"><section><div class="monthbar"><button class="iconbtn" data-pl-month="-1" aria-label="Previous month">‹</button><h2>' + first.toLocaleDateString('en-US', {month: 'long', year: 'numeric'}) + '</h2><button class="iconbtn" data-pl-month="1" aria-label="Next month">›</button></div>'
+    + '<div class="cal-scroll"><div class="cal pcal">' + cells + '</div></div></section>'
+    + '<aside class="card dayside"><div class="dayhead">' + capy(sel.length && !open ? 'cheer' : sel.length ? 'thinking' : 'surprised', 'mini') + '<div><h2>' + esc(nice(PL.sel, {weekday: 'long', month: 'long', day: 'numeric'})) + '</h2><p class="hint">' + (sel.length ? (open ? open + ' to do · ' + (sel.length - open) + ' done' : 'All done. Nice!') : 'Nothing planned yet.') + '</p></div></div>'
+    + '<div class="plist">' + sel.map(i => planItem(i)).join('') + '</div>'
+    + '<form id="plAdd" class="padd"><div class="field"><label for="pl-title">Add to this day</label><input id="pl-title" maxlength="160" required placeholder="e.g. Send NJ Furniture captions for approval"></div>'
+    + '<div class="grid2"><div class="field"><label for="pl-time">Time <span>Optional</span></label><input id="pl-time" type="time"></div><div class="field"><label for="pl-color">Color</label><select id="pl-color">' + COLORS.map(c => '<option value="' + c + '">' + COLOR_LABEL[c] + '</option>').join('') + '</select></div></div>'
+    + '<div class="row-end"><button class="btn primary" type="submit">Add plan</button></div></form></aside></div>');
+  $('#plAdd').addEventListener('submit', async e => {
+    e.preventDefault(); const t = $('#pl-title').value.trim(); if (!t) return;
+    try { const r = await api.q(sb.from('planner_items').insert({date: PL.sel, time: $('#pl-time').value || '', title: t, color: $('#pl-color').value}).select().single()); PL.items.push(r); renderPlanner(); setTimeout(() => { const f = $('#pl-title'); if (f) f.focus(); }, 0); }
+    catch (err) { toast(errMsg(err)); }
+  });
+}
+async function togglePlan(id, done) {
+  const i = PL.items.find(x => x.id === id); if (!i) return; i.done = done;
+  try { await api.q(sb.from('planner_items').update({done}).eq('id', id)); } catch (e) { i.done = !done; toast(errMsg(e)); }
+  if (location.hash === '#/planner') renderPlanner(); else if (location.hash === '#/' || location.hash === '') renderUserHome();
+}
+function editPlan(id) {
+  const i = PL.items.find(x => x.id === id); if (!i) return;
+  modal('<form id="peForm"><h2>Edit plan</h2><div class="field"><label for="pe-t">Title</label><input id="pe-t" maxlength="160" required value="' + esc(i.title) + '"></div>'
+    + '<div class="grid3"><div class="field"><label for="pe-d">Date</label><input id="pe-d" type="date" required value="' + esc(i.date) + '"></div><div class="field"><label for="pe-h">Time</label><input id="pe-h" type="time" value="' + esc(i.time) + '"></div><div class="field"><label for="pe-c">Color</label><select id="pe-c">' + COLORS.map(c => '<option value="' + c + '"' + (c === i.color ? ' selected' : '') + '>' + COLOR_LABEL[c] + '</option>').join('') + '</select></div></div>'
+    + '<div class="field"><label for="pe-n">Notes</label><textarea id="pe-n" rows="3" maxlength="2000">' + esc(i.notes) + '</textarea></div>'
+    + '<div class="row-end"><button type="button" class="btn danger" id="peDel">Delete</button><span style="flex:1"></span><button type="button" class="btn" data-mclose>Cancel</button><button class="btn primary" type="submit">Save</button></div></form>');
+  $('#peForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    const row = {title: $('#pe-t').value.trim(), date: $('#pe-d').value, time: $('#pe-h').value || '', color: $('#pe-c').value, notes: $('#pe-n').value};
+    try { Object.assign(i, await api.q(sb.from('planner_items').update(row).eq('id', id).select().single())); closeModal(); PL.sel = i.date; PL.month = i.date.slice(0, 7); location.hash === '#/planner' ? renderPlanner() : renderUserHome(); } catch (err) { toast(errMsg(err)); }
+  });
+  $('#peDel').addEventListener('click', async () => {
+    try { await api.q(sb.from('planner_items').delete().eq('id', id)); PL.items = PL.items.filter(x => x.id !== id); closeModal(); location.hash === '#/planner' ? renderPlanner() : renderUserHome(); } catch (err) { toast(errMsg(err)); }
+  });
+}
+
+// ---------------------------------------------------------------- SOP library
+const SOP = {folders: [], links: [], loaded: false, sel: null, q: ''};
+async function loadSops() {
+  try {
+    const [f, l] = await Promise.all([api.q(sb.from('sop_folders').select('*').order('name')), api.q(sb.from('sop_links').select('*').order('name'))]);
+    SOP.folders = f; SOP.links = l;
+  } catch (e) { toast(errMsg(e)); }
+  SOP.loaded = true;
+  if (!SOP.sel || !SOP.folders.some(x => x.id === SOP.sel)) SOP.sel = SOP.folders[0] ? SOP.folders[0].id : null;
+}
+const openBtn = (url, label, cls) => safeURL(url) ? '<a class="btn ' + (cls || '') + '" href="' + esc(safeURL(url)) + '" target="_blank" rel="noopener noreferrer">' + (label || 'Open') + ' ↗</a>' : '';
+function linkRow(l, showFolder) {
+  const f = SOP.folders.find(x => x.id === l.folder_id);
+  return '<div class="sop"><span class="favi">' + esc((hostOf(l.url)[0] || '•').toUpperCase()) + '</span><div class="sop-t"><b>' + esc(l.name) + '</b><span class="hint">' + esc(hostOf(l.url)) + (showFolder && f ? ' · ' + esc(f.name) : '') + '</span></div>'
+    + '<div class="row-wrap">' + openBtn(l.url, 'Open', 'primary sm') + '<button class="btn sm" data-sop-copy="' + esc(l.id) + '">Copy link</button><button class="btn sm" data-sop-edit="' + esc(l.id) + '">Edit</button></div></div>';
+}
+async function renderSops() {
+  if (!userOnly()) { denied(); return; }
+  if (!SOP.loaded) { shell('sops', 'SOP library', '', '', '<p class="hint">Loading…</p>'); await loadSops(); if (location.hash !== '#/sops') return; }
+  const q = SOP.q.trim().toLowerCase(), f = SOP.folders.find(x => x.id === SOP.sel);
+  const hits = q ? SOP.links.filter(l => (l.name + ' ' + l.url).toLowerCase().includes(q)) : [];
+  const inFolder = f ? SOP.links.filter(l => l.folder_id === f.id) : [];
+  const right = q ? '<section class="card"><h2>Results for “' + esc(SOP.q) + '” <span class="cnt">' + hits.length + '</span></h2>' + (hits.length ? hits.map(l => linkRow(l, true)).join('') : '<div class="empty-c">' + capy('thinking', 'mini') + '<p>No SOPs match that search.</p></div>') + '</section>'
+    : !f ? '<section class="card"><div class="empty-c">' + capy('love', 'mid') + '<h2>Keep every SOP in one place</h2><p class="hint">Make a folder for each area of your work, like Onboarding, Content or Finance. Save each SOP’s name and link inside it, plus the link to your own folder in Google Drive or Notion.</p><button class="btn primary" data-sop-newfolder>+ New folder</button></div></section>'
+    : '<section class="card"><div class="fhead c-' + esc(f.color) + '"><span class="fic"></span><div class="sop-t"><h2>' + esc(f.name) + '</h2><span class="hint">' + inFolder.length + ' SOP' + (inFolder.length === 1 ? '' : 's') + (f.link_url ? ' · ' + esc(hostOf(f.link_url)) : '') + '</span></div><div class="row-wrap">' + openBtn(f.link_url, 'Open folder', 'primary') + '<button class="btn" data-sop-editfolder="' + esc(f.id) + '">Edit folder</button></div></div>'
+      + (inFolder.length ? inFolder.map(l => linkRow(l)).join('') : '<div class="empty-c">' + capy('thinking', 'mini') + '<p>No SOPs in this folder yet. Add the first one below.</p></div>')
+      + '<form id="sopAdd" class="sop-add"><div class="field"><label for="sl-name">SOP name</label><input id="sl-name" maxlength="120" required placeholder="e.g. Client onboarding checklist"></div><div class="field"><label for="sl-url">Link</label><input id="sl-url" type="url" maxlength="1000" required placeholder="https://docs.google.com/…"></div><button class="btn primary" type="submit">Save SOP</button></form></section>';
+  shell('sops', 'SOP library', 'Your standard operating procedures, sorted into folders', '<button class="btn primary" data-sop-newfolder>+ New folder</button>',
+    '<input id="sopQ" class="search" type="search" placeholder="Search all SOPs by name or link" value="' + esc(SOP.q) + '" aria-label="Search SOPs">'
+    + '<div class="sopgrid"><nav class="card folders" aria-label="Folders"><h2>Folders <span class="cnt">' + SOP.folders.length + '</span></h2>'
+    + (SOP.folders.length ? SOP.folders.map(x => '<button class="folder c-' + esc(x.color) + '" data-sop-folder="' + esc(x.id) + '"' + (x.id === SOP.sel && !q ? ' aria-current="true"' : '') + '><span class="fic"></span><span class="fn">' + esc(x.name) + '</span><span class="cnt">' + SOP.links.filter(l => l.folder_id === x.id).length + '</span></button>').join('') : '<p class="hint">No folders yet.</p>')
+    + '</nav><div>' + right + '</div></div>');
+  $('#sopQ').addEventListener('input', e => { SOP.q = e.target.value; const pos = e.target.selectionStart; renderSops().then(() => { const s = $('#sopQ'); if (s) { s.focus(); s.setSelectionRange(pos, pos); } }); });
+  const add = $('#sopAdd'); if (add) add.addEventListener('submit', async e => {
+    e.preventDefault(); const url = $('#sl-url').value.trim();
+    if (!safeURL(url)) { toast('Links must start with https:// or http://'); return; }
+    try { const r = await api.q(sb.from('sop_links').insert({folder_id: SOP.sel, name: $('#sl-name').value.trim(), url}).select().single()); SOP.links.push(r); SOP.links.sort((a, b) => a.name.localeCompare(b.name)); toast('SOP saved.'); renderSops(); }
+    catch (err) { toast(errMsg(err)); }
+  });
+}
+function folderForm(f) {
+  modal('<form id="sfForm"><h2>' + (f ? 'Edit folder' : 'New folder') + '</h2><div class="field"><label for="sf-name">Folder name</label><input id="sf-name" maxlength="80" required value="' + esc(f ? f.name : '') + '" placeholder="e.g. Client onboarding"></div>'
+    + '<div class="field"><label for="sf-link">Link to your own folder <span>Optional: Google Drive, Notion, Dropbox…</span></label><input id="sf-link" type="url" maxlength="1000" value="' + esc(f ? f.link_url : '') + '" placeholder="https://drive.google.com/drive/folders/…"></div>'
+    + '<div class="field"><span class="flabel">Color</span><div class="swatches">' + COLORS.map(c => '<label class="sw c-' + c + '"><input type="radio" name="sf-color" value="' + c + '"' + ((f ? f.color : 'capy') === c ? ' checked' : '') + '><span>' + COLOR_LABEL[c] + '</span></label>').join('') + '</div></div>'
+    + '<div class="row-end">' + (f ? '<button type="button" class="btn danger" id="sfDel">Delete folder</button><span style="flex:1"></span>' : '') + '<button type="button" class="btn" data-mclose>Cancel</button><button class="btn primary" type="submit">' + (f ? 'Save' : 'Create folder') + '</button></div></form>');
+  $('#sf-name').focus();
+  $('#sfForm').addEventListener('submit', async e => {
+    e.preventDefault(); const link = $('#sf-link').value.trim();
+    if (link && !safeURL(link)) { toast('Links must start with https:// or http://'); return; }
+    const row = {name: $('#sf-name').value.trim(), link_url: link, color: (document.querySelector('input[name=sf-color]:checked') || {}).value || 'capy'};
+    try {
+      if (f) Object.assign(f, await api.q(sb.from('sop_folders').update(row).eq('id', f.id).select().single()));
+      else { const r = await api.q(sb.from('sop_folders').insert(row).select().single()); SOP.folders.push(r); SOP.sel = r.id; }
+      SOP.folders.sort((a, b) => a.name.localeCompare(b.name)); closeModal(); SOP.q = ''; renderSops();
+    } catch (err) { toast(errMsg(err)); }
+  });
+  const del = $('#sfDel'); if (del) del.addEventListener('click', () => {
+    const n = SOP.links.filter(l => l.folder_id === f.id).length;
+    confirmBox('Delete “' + f.name + '”?', n ? 'This also deletes the ' + n + ' SOP link' + (n === 1 ? '' : 's') + ' saved in it. Your actual documents aren’t touched.' : 'The folder is empty.', 'Delete folder', async () => {
+      await api.q(sb.from('sop_folders').delete().eq('id', f.id)); SOP.folders = SOP.folders.filter(x => x.id !== f.id); SOP.links = SOP.links.filter(l => l.folder_id !== f.id); SOP.sel = null; await loadSops(); renderSops();
+    });
+  });
+}
+function linkForm(l) {
+  modal('<form id="seForm"><h2>Edit SOP</h2><div class="field"><label for="se-n">Name</label><input id="se-n" maxlength="120" required value="' + esc(l.name) + '"></div><div class="field"><label for="se-u">Link</label><input id="se-u" type="url" maxlength="1000" required value="' + esc(l.url) + '"></div>'
+    + '<div class="field"><label for="se-f">Folder</label><select id="se-f">' + SOP.folders.map(f => '<option value="' + esc(f.id) + '"' + (f.id === l.folder_id ? ' selected' : '') + '>' + esc(f.name) + '</option>').join('') + '</select></div>'
+    + '<div class="row-end"><button type="button" class="btn danger" id="seDel">Delete</button><span style="flex:1"></span><button type="button" class="btn" data-mclose>Cancel</button><button class="btn primary" type="submit">Save</button></div></form>');
+  $('#seForm').addEventListener('submit', async e => {
+    e.preventDefault(); const url = $('#se-u').value.trim(); if (!safeURL(url)) { toast('Links must start with https:// or http://'); return; }
+    try { Object.assign(l, await api.q(sb.from('sop_links').update({name: $('#se-n').value.trim(), url, folder_id: $('#se-f').value}).eq('id', l.id).select().single())); closeModal(); renderSops(); } catch (err) { toast(errMsg(err)); }
+  });
+  $('#seDel').addEventListener('click', async () => { try { await api.q(sb.from('sop_links').delete().eq('id', l.id)); SOP.links = SOP.links.filter(x => x.id !== l.id); closeModal(); renderSops(); } catch (err) { toast(errMsg(err)); } });
+}
+
+// ---------------------------------------------------------------- user dashboard
+async function renderUserHome() {
+  shell('home', 'Dashboard', '', '', '<p class="hint">Loading…</p>');
+  await Promise.all([PL.loaded ? null : loadPlanner(), SOP.loaded ? null : loadSops(), loadStats(), F.loaded ? null : loadFocusStats()]);
+  if (!(location.hash === '#/' || location.hash === '')) return;
+  const today = ymd(new Date()), plans = itemsOn(today), open = plans.filter(i => !i.done).length, h = new Date().getHours();
+  const hi = h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
+  const face = F.today >= P.goal ? 'proud' : plans.length && !open ? 'cheer' : F.today ? 'excited' : 'happy';
+  const line = F.today >= P.goal ? 'You hit your focus goal today. Proud of you!' : plans.length ? (open ? open + ' thing' + (open === 1 ? '' : 's') + ' on your plate today. One at a time.' : 'Everything on today’s plan is done.') : 'Nothing planned yet. Add a few things for today.';
+  const cals = S.stats || [];
+  const pend = cals.reduce((a, c) => a + (c.posts - c.approved), 0);
+  shell('home', 'Dashboard', nice(today, {weekday: 'long', month: 'long', day: 'numeric'}), '',
+    '<section class="hero">' + capy(face, 'heroimg') + '<div><h2>' + hi + ', ' + esc(S.name) + '</h2><p>' + esc(line) + '</p><div class="row-wrap"><a class="btn primary" href="#/focus">Start focusing</a><a class="btn" href="#/planner">Open planner</a></div></div></section>'
+    + '<div class="homegrid">'
+    + '<section class="card"><div class="ch"><h2>Today’s plan</h2><a href="#/planner" class="linkbtn">Planner</a></div><div class="plist">' + (plans.length ? plans.map(i => planItem(i, true)).join('') : '<p class="hint">No plans for today.</p>') + '</div>'
+    + '<form id="hqAdd" class="qadd"><input id="hq-t" maxlength="160" placeholder="Add something for today" aria-label="Add a plan for today"><button class="btn primary" type="submit">Add</button></form></section>'
+    + '<section class="card focusmini"><div class="ch"><h2>Focus timer</h2><a href="#/focus" class="linkbtn">Open</a></div><div class="fm">' + '<img class="capy fmimg" data-pomo-pose data-pose="' + pomoPose() + '" src="capy/' + pomoPose() + '.webp" alt=""><div><div class="tmid" data-pomo-time>' + mmss(pomoLeft()) + '</div><div class="hint" data-pomo-msg>' + CAPY_MSG[pomoPose()] + '</div></div></div>'
+    + '<div class="row-wrap"><button class="btn primary" data-pomo-go>Start</button><button class="btn" data-pomo-reset>Reset</button><span class="hint">Today: <b id="homeFocusN">' + F.today + ' of ' + P.goal + '</b></span></div></section>'
+    + '<section class="card"><div class="ch"><h2>SOP shortcuts</h2><a href="#/sops" class="linkbtn">Library</a></div>' + (SOP.folders.length ? '<div class="qfolders">' + SOP.folders.slice(0, 6).map(f => '<div class="qf c-' + esc(f.color) + '"><span class="fic"></span><a href="#/sops" data-sop-goto="' + esc(f.id) + '">' + esc(f.name) + '</a>' + openBtn(f.link_url, 'Open', 'sm') + '</div>').join('') + '</div>' : '<p class="hint">Save your SOP links in folders so they’re one click away. <a href="#/sops">Set up your library</a></p>') + '</section>'
+    + '<section class="card"><div class="ch"><h2>Content planner</h2><a href="#/calendars" class="linkbtn">All calendars</a></div><p class="hint">' + cals.length + ' client calendar' + (cals.length === 1 ? '' : 's') + ' · ' + pend + ' post' + (pend === 1 ? '' : 's') + ' waiting on clients</p>'
+    + (cals.length ? '<div class="qcals">' + cals.slice(0, 5).map(c => '<a class="qc" href="#/c/' + esc(c.id) + '">' + logoHTML(c) + '<span><b>' + esc(c.name) + '</b><span class="hint">' + c.approved + ' of ' + c.posts + ' approved</span></span></a>').join('') + '</div>' : '') + '</section>'
+    + '</div>');
+  pomoPaint();
+  $('#hqAdd').addEventListener('submit', async e => {
+    e.preventDefault(); const t = $('#hq-t').value.trim(); if (!t) return;
+    try { const r = await api.q(sb.from('planner_items').insert({date: today, title: t}).select().single()); PL.items.push(r); renderUserHome(); } catch (err) { toast(errMsg(err)); }
+  });
+}
+
 // ---------------------------------------------------------------- modal & lightbox
 function modal(html) { closeModal(); const m = document.createElement('div'); m.className = 'modal'; m.id = 'modal'; m.setAttribute('role', 'dialog'); m.setAttribute('aria-modal', 'true'); m.innerHTML = '<div class="box">' + html + '</div>'; document.body.appendChild(m); m.addEventListener('click', e => { if (e.target === m) closeModal(); }); }
 function closeModal() { const m = $('#modal'); if (m) m.remove(); }
@@ -684,6 +970,10 @@ function route() {
   if (h === '#/users') return renderUsers();
   if (h === '#/announcements') return renderAnnouncements();
   if (h === '#/calendars') return renderHome('cals');
+  if (h === '#/planner') return renderPlanner();
+  if (h === '#/focus') return renderFocus();
+  if (h === '#/sops') return renderSops();
+  if (S.role === 'user') return renderUserHome();
   return renderHome();
 }
 document.addEventListener('click', e => {
@@ -691,6 +981,20 @@ document.addEventListener('click', e => {
   const d = t.dataset;
   if (t.id === 'menuBtn') { $('#side').classList.add('open'); $('#sideScrim').hidden = false; return; }
   if (t.id === 'sideScrim') return;
+  if ('pomoGo' in d) { P.running ? pomoPause() : pomoStart(); return; }
+  if ('pomoReset' in d) { pomoReset(); return; }
+  if ('pomoSkip' in d) { pomoDone(true); return; }
+  if (d.pomoMode) { pomoMode(d.pomoMode); return; }
+  if (d.plDay) { PL.sel = d.plDay; if (d.plDay.slice(0, 7) !== PL.month) PL.month = d.plDay.slice(0, 7); renderPlanner(); return; }
+  if (d.plMonth) { const [y, mo] = PL.month.split('-').map(Number); PL.month = ymd(new Date(y, mo - 1 + Number(d.plMonth), 1)).slice(0, 7); renderPlanner(); return; }
+  if ('plToday' in d) { PL.sel = ymd(new Date()); PL.month = PL.sel.slice(0, 7); renderPlanner(); return; }
+  if (d.plEdit) { editPlan(d.plEdit); return; }
+  if ('sopNewfolder' in d) { folderForm(null); return; }
+  if (d.sopFolder) { SOP.sel = d.sopFolder; SOP.q = ''; renderSops(); return; }
+  if (d.sopEditfolder) { folderForm(SOP.folders.find(f => f.id === d.sopEditfolder)); return; }
+  if (d.sopEdit) { const l = SOP.links.find(x => x.id === d.sopEdit); if (l) linkForm(l); return; }
+  if (d.sopCopy) { const l = SOP.links.find(x => x.id === d.sopCopy); if (!l) return; try { navigator.clipboard.writeText(l.url).then(() => toast('Link copied.'), () => toast('Copying is blocked here.')); } catch (er) { toast('Copying is blocked here.'); } return; }
+  if ('tkOff' in d) { const el = $('#ticker'); try { sessionStorage.setItem('cc-tk-off', el.dataset.sig || ''); } catch (er) {} renderTicker(); return; }
   if ('share' in d) { const s = $('#side'); if (s) s.classList.remove('open'); openShare(); }
   else if ('newcal' in d) openNewCal();
   else if ('mclose' in d) closeModal();
@@ -700,7 +1004,7 @@ document.addEventListener('click', e => {
   else if (d.rmUser) confirmBox('Remove ' + d.name + '?', esc(d.name) + ' will lose access to all their calendars right away. Their posts and comments stay.', 'Remove user', async () => { await api.rpc('remove_user', {uid: d.rmUser}); toast('User removed.'); renderUsers(); });
   else if (d.editUser) editUser(d.editUser);
   else if (d.rmMember) confirmBox('Remove ' + d.name + ' from this calendar?', 'They won’t be able to open it anymore.', 'Remove', async () => { await api.q(sb.from('members').delete().eq('workspace_id', S.ws.id).eq('user_id', d.rmMember)); await loadWsData(); renderSettings(); });
-  else if (d.dismiss) { const x = dismissed(); x.push(d.dismiss); store('cc-dismissed', JSON.stringify(x.slice(-300))); renderBanners(); refreshSideBadges(); }
+  else if (d.dismiss) { const x = dismissed(); x.push(d.dismiss); store('cc-dismissed', JSON.stringify(x.slice(-300))); renderTicker(); refreshSideBadges(); }
   else if (d.annDel) confirmBox('Delete this announcement?', 'It disappears for everyone.', 'Delete', async () => { await api.q(sb.from('announcements').delete().eq('id', d.annDel)); await loadAnns(); });
   else if ('viewasOff' in d) { store('cc-viewas', null); applyViewAs(); route(); }
   else if ('rename' in d) { store('cc-name', null); S.name = ''; renderName(); }
@@ -720,9 +1024,13 @@ document.addEventListener('click', e => {
   else if ('delpost' in d) confirmBox('Delete this post?', 'This can’t be undone.', 'Delete post', async () => { const id = S.open; await api.q(sb.from('posts').delete().eq('id', id)); S.posts = S.posts.filter(p => p.id !== id); S.dirty = false; closeDrawer(); renderMain(); toast('Post deleted.'); });
   else if ('csv' in d) exportCSV();
 });
-document.addEventListener('click', e => { if (e.target.id === 'sideScrim') { $('#side').classList.remove('open'); e.target.hidden = true; } });
+document.addEventListener('click', e => {
+  if (e.target.id === 'sideScrim') { $('#side').classList.remove('open'); e.target.hidden = true; }
+  const g = e.target.closest && e.target.closest('a[data-sop-goto]'); if (g) { SOP.sel = g.dataset.sopGoto; SOP.q = ''; }
+});
 document.addEventListener('change', e => {
   if (e.target.id === 'viewAs') { store('cc-viewas', e.target.value || null); applyViewAs(); toast(e.target.value ? 'Now viewing as ' + ROLE_LABEL[e.target.value] + '.' : 'Back to super admin.'); route(); }
+  else if (e.target.dataset.plDone) togglePlan(e.target.dataset.plDone, e.target.checked);
   else if (e.target.dataset.annActive) { const on = e.target.checked; api.q(sb.from('announcements').update({active: on}).eq('id', e.target.dataset.annActive)).then(loadAnns, err => { toast(errMsg(err)); loadAnns(); }); }
 });
 document.addEventListener('keydown', e => {

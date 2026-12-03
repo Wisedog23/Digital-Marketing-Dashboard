@@ -3,5 +3,5 @@
 window.CC_CONFIG = {
   supabaseUrl: 'https://xlngbhqckvzppztxfqey.supabase.co',
   supabaseAnonKey: 'sb_publishable_JsTZ776-lGKN_VaPaUI8XA_zYkO270R',
-  appName: 'Content Calendar'
+  appName: 'Capy HQ'
 };

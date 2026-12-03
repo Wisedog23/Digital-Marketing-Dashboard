@@ -1,15 +1,19 @@
-# Content Calendar
+# Capy HQ
 
-Client content calendars with four roles, hosted on Netlify with Supabase as the database.
+A dashboard for business owners and freelancers: a client content planner plus personal tools (planner, focus timer, SOP library), hosted on Netlify with Supabase as the database.
 
 | Role | What they can do |
 | --- | --- |
 | Super admin | Everything an admin can do, plus add and remove admins and post announcements to admins or users. Can switch to "View as" admin or user. |
 | Admin | See every client calendar, create calendars, add and remove users, choose each user's calendars, post announcements to users. |
-| User | Work on the calendars they're given: edit posts, upload designs, share the client link for approval. |
+| User | Work on the calendars they're given: edit posts, upload designs, share the client link for approval. Users also get their own dashboard, day planner, Pomodoro focus timer and SOP library (links saved in folders). Admins and super admins don't get these personal tools. |
 | Client | Open the client link, then view, comment and approve posts. |
 
-Urgent announcements show as a red banner; others show as yellow.
+Announcements run as a scrolling banner above the app: red when any is urgent, yellow otherwise.
+
+Personal data (planner items, focus sessions, SOP folders and links) is private to each person through row-level security.
+
+The capybara artwork in `web/capy/` is the owner's own sticker set.
 
 ## Layout
 
