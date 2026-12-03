@@ -24,7 +24,7 @@ const media = p => !p ? '' : /^https:\/\//i.test(p) ? p : /^http:\/\//i.test(p) 
 const KIND = {post: 'Post', product: 'Product', service: 'Service'};
 const isFB = u => /^https?:\/\/([a-z0-9-]+\.)*(facebook\.com|fb\.com|fb\.me)(\/|$)/i.test(u || '');
 const C = {loaded: false, at: 0, settings: {discord: '', tabs: {local: true, learn: true, circle: true}}, biz: [], posts: [], featured: [], courses: [], cats: [],
-  q: '', cf: 'all', ccat: 'all', cq: '', adminTab: 'requests', overview: null, featQ: {business: '', product: ''}};
+  q: '', cf: 'all', ccat: 'all', cq: '', adminTab: 'requests', overview: null, featQ: {business: '', product: '', course: ''}};
 const timers = [];
 
 // ------------------------------------------------------------------ access
@@ -54,7 +54,10 @@ async function load(force) {
   C.biz = biz; C.posts = posts.map(p => Object.assign(p, {images: Array.isArray(p.images) ? p.images : [], preview: p.preview && typeof p.preview === 'object' ? p.preview : {}}));
   C.featured = feat; C.courses = courses; C.cats = cats; C.loaded = true; C.at = Date.now();
 }
-const featured = kind => C.featured.filter(f => f.kind === kind && f.enabled).map(f => kind === 'business' ? C.biz.find(b => b.id === f.ref_id && publicBiz(b)) : C.posts.find(p => p.id === f.ref_id && publicPost(p))).filter(Boolean);
+const featured = kind => C.featured.filter(f => f.kind === kind && f.enabled).map(f => kind === 'business' ? C.biz.find(b => b.id === f.ref_id && publicBiz(b))
+  : kind === 'course' ? C.courses.find(c => c.id === f.ref_id && c.status === 'published') : C.posts.find(p => p.id === f.ref_id && publicPost(p))).filter(Boolean);
+const isFeat = (kind, id) => C.featured.some(f => f.kind === kind && f.ref_id === id);
+const featBtn = (kind, id) => isAdminUp() && !S.preview ? '<button class="btn sm' + (isFeat(kind, id) ? ' ok' : '') + '" data-feat-toggle="' + kind + '" data-id="' + esc(id) + '">' + (isFeat(kind, id) ? '★ Featured' : '☆ Feature') + '</button>' : '';
 
 // ------------------------------------------------------------------ uploads & link preview
 async function uploadImg(file, tag) {
@@ -297,7 +300,7 @@ async function renderMyBusiness() {
   if (location.hash !== '#/community/my-business') return;
   const b = myBiz();
   if (!b) {
-    shell('community', 'My business', 'Your business profile in Local Finds', '', tabs('') + '<div class="card"><div class="empty-c">' + capy('excited', 'mid') + '<h2>Create your business profile</h2><p class="hint">Admins can post in Local Finds under their own business profile.</p><button class="btn primary" data-biz-edit="new">Create profile</button></div></div>');
+    shell('community', 'My business', 'Your business profile in Local Finds', '', tabs('') + '<div class="card"><div class="empty-c">' + capy('excited', 'mid') + '<h2>Create your business profile</h2><p class="hint">Set up your business so people can find you in Local Finds. Add your logo, contact details and pictures, then start posting.</p><button class="btn primary" data-biz-edit="new">Create profile</button></div></div>');
     return;
   }
   const mine = C.posts.filter(p => p.business_id === b.id), myCourses = C.courses.filter(c => c.publisher_id === S.user.id);
@@ -371,7 +374,7 @@ async function renderLearn() {
   if (!C.settings.tabs.learn && !isAdminUp()) { location.replace('#/community'); return; }
   const seg = (v, l) => '<button data-cf="' + v + '" aria-pressed="' + (C.cf === v) + '">' + l + '</button>';
   shell('community', 'Community', 'Free and paid courses to grow your skills', canPublish() ? '<button class="btn primary" data-course-new>+ Add course</button>' : '',
-    tabs('learn') + '<div class="toolbar"><div class="seg" role="group" aria-label="Price">' + seg('all', 'All courses') + seg('free', 'Free courses') + seg('paid', 'Paid courses') + '</div>'
+    tabs('learn') + (featured('course').length ? carousel('carCourse', 'Featured courses', featured('course').map(courseCard), '') : '') + '<div class="toolbar"><div class="seg" role="group" aria-label="Price">' + seg('all', 'All courses') + seg('free', 'Free courses') + seg('paid', 'Paid courses') + '</div>'
     + '<select id="ccat" aria-label="Category"><option value="all">All categories</option>' + C.cats.map(c => '<option value="' + esc(c.id) + '"' + (C.ccat === c.id ? ' selected' : '') + '>' + esc(c.name) + '</option>').join('') + '</select>'
     + '<input id="cq" class="search" type="search" value="' + esc(C.cq) + '" placeholder="Search courses by title or category" aria-label="Search courses"></div><div class="cgrid" id="cgrid"></div>');
   const paint = () => {
@@ -380,7 +383,7 @@ async function renderLearn() {
       && (!q || (c.title + ' ' + catName(c.category_id) + ' ' + c.provider).toLowerCase().includes(q)));
     $('#cgrid').innerHTML = list.length ? list.map(courseCard).join('') : '<div class="empty-c">' + capy('thinking', 'mini') + '<p>' + (C.courses.length ? 'No courses match these filters.' : 'No courses available yet.') + '</p></div>';
   };
-  paint();
+  paint(); wireCarousels();
   $('#ccat').addEventListener('change', e => { C.ccat = e.target.value; paint(); });
   $('#cq').addEventListener('input', e => { C.cq = e.target.value; paint(); });
   document.querySelectorAll('[data-cf]').forEach(b => b.addEventListener('click', () => { C.cf = b.dataset.cf; document.querySelectorAll('[data-cf]').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.cf === C.cf))); paint(); }));
@@ -471,15 +474,15 @@ async function renderAdmin(m) {
       + (C.biz.length ? C.biz.map(b => { const o = owners.find(x => x.user_id === b.owner_id) || {}; return '<tr><td><span class="client">' + pic(b.logo_path, 'logo', b.name) + '<span>' + esc(b.name) + '<br><span class="hint">' + esc(b.category) + '</span></span></span></td>'
         + '<td>' + esc(o.user_name || 'Admin') + (o.revoked ? ' <span class="pill warn">Access revoked</span>' : '') + '</td><td>' + (b.status === 'active' ? '<span class="pill ok">Shown</span>' : '<span class="pill warn">Hidden</span>') + '</td>'
         + '<td class="num">' + C.posts.filter(p => p.business_id === b.id).length + '</td><td class="num">' + C.courses.filter(c => c.publisher_id === b.owner_id).length + '</td>'
-        + '<td><div class="row-wrap"><button class="btn sm" data-biz-edit="' + esc(b.id) + '">Edit</button><button class="btn sm" data-biz-posts="' + esc(b.id) + '">Posts</button><button class="btn sm" data-biz-toggle="' + esc(b.id) + '">' + (b.status === 'active' ? 'Hide' : 'Show') + '</button>'
+        + '<td><div class="row-wrap"><button class="btn sm" data-biz-edit="' + esc(b.id) + '">Edit</button><button class="btn sm" data-biz-posts="' + esc(b.id) + '">Posts</button>' + (b.status === 'active' ? featBtn('business', b.id) : '') + '<button class="btn sm" data-biz-toggle="' + esc(b.id) + '">' + (b.status === 'active' ? 'Hide' : 'Show') + '</button>'
         + (o.user_id ? (o.revoked ? '<button class="btn sm" data-bo-restore="' + esc(o.user_id) + '">Restore access</button>' : '<button class="btn sm danger" data-bo-revoke="' + esc(o.user_id) + '" data-name="' + esc(o.user_name) + '">Revoke access</button>') : '')
         + '<button class="btn sm danger" data-biz-del="' + esc(b.id) + '" data-name="' + esc(b.name) + '">Remove</button></div></td></tr>'; }).join('') : '<tr><td colspan="6"><span class="hint">No businesses yet. They appear here once you approve a request.</span></td></tr>')
       + '</tbody></table></div>';
   } else if (C.adminTab === 'featured') {
-    body = '<div class="cols">' + featPanel('business') + featPanel('product') + '</div>';
+    body = '<div class="cols3">' + featPanel('business') + featPanel('product') + featPanel('course') + '</div>';
   } else if (C.adminTab === 'courses') {
     body = '<div class="cols"><div class="col"><div class="card"><div class="ch"><h2>All courses <span class="cnt">' + C.courses.length + '</span></h2><button class="btn primary sm" data-course-new>+ Add course</button></div><div class="ppl">'
-      + (C.courses.length ? C.courses.map(c => '<div class="pp"><div class="nm">' + esc(c.title) + '<small>' + esc(catName(c.category_id)) + ' · ' + esc(money(c)) + ' · ' + (c.status === 'published' ? 'Published' : 'Hidden') + '</small></div><button class="btn sm" data-course-edit="' + esc(c.id) + '">Edit</button><button class="btn sm" data-course-toggle="' + esc(c.id) + '">' + (c.status === 'published' ? 'Hide' : 'Show') + '</button><button class="btn sm danger" data-course-del="' + esc(c.id) + '">Delete</button></div>').join('') : '<p class="hint">No courses yet.</p>')
+      + (C.courses.length ? C.courses.map(c => '<div class="pp"><div class="nm">' + esc(c.title) + '<small>' + esc(catName(c.category_id)) + ' · ' + esc(money(c)) + ' · ' + (c.status === 'published' ? 'Published' : 'Hidden') + '</small></div><button class="btn sm" data-course-edit="' + esc(c.id) + '">Edit</button>' + (c.status === 'published' ? featBtn('course', c.id) : '') + '<button class="btn sm" data-course-toggle="' + esc(c.id) + '">' + (c.status === 'published' ? 'Hide' : 'Show') + '</button><button class="btn sm danger" data-course-del="' + esc(c.id) + '">Delete</button></div>').join('') : '<p class="hint">No courses yet.</p>')
       + '</div></div></div><div class="col"><form class="card" id="catForm"><h2>Categories <span class="cnt">' + C.cats.length + '</span></h2><div class="ppl">'
       + C.cats.map((c, i) => '<div class="pp"><input value="' + esc(c.name) + '" maxlength="60" data-cat-name="' + esc(c.id) + '" aria-label="Category name"><button type="button" class="iconbtn" data-cat-move="' + esc(c.id) + '" data-dir="-1" aria-label="Move up"' + (i ? '' : ' disabled') + '>↑</button><button type="button" class="iconbtn" data-cat-move="' + esc(c.id) + '" data-dir="1" aria-label="Move down"' + (i < C.cats.length - 1 ? '' : ' disabled') + '>↓</button><button type="button" class="btn sm danger" data-cat-del="' + esc(c.id) + '">Delete</button></div>').join('')
       + '</div><div class="linkbox"><input id="cat-new" maxlength="60" placeholder="New category"><button class="btn" type="submit">Add</button></div><p class="hint">Rename a category by editing it; changes save when you leave the field.</p></form></div></div>';
@@ -495,17 +498,18 @@ async function renderAdmin(m) {
 }
 function featPanel(kind) {
   const list = C.featured.filter(f => f.kind === kind);
-  const label = kind === 'business' ? 'Featured businesses' : 'Featured products';
-  const nameOf = f => { if (kind === 'business') { const b = C.biz.find(x => x.id === f.ref_id); return b ? b.name + (b.status !== 'active' ? ' (hidden)' : '') : 'Removed business'; } const p = C.posts.find(x => x.id === f.ref_id); return p ? (p.item_name || 'Untitled') + ' · ' + ((bizOf(p) || {}).name || '') + (p.status !== 'published' ? ' (hidden)' : '') : 'Removed product'; };
+  const label = {business: 'Featured businesses', product: 'Featured products', course: 'Featured courses'}[kind];
+  const nameOf = f => { if (kind === 'course') { const c = C.courses.find(x => x.id === f.ref_id); return c ? c.title + (c.status !== 'published' ? ' (hidden)' : '') : 'Removed course'; } if (kind === 'business') { const b = C.biz.find(x => x.id === f.ref_id); return b ? b.name + (b.status !== 'active' ? ' (hidden)' : '') : 'Removed business'; } const p = C.posts.find(x => x.id === f.ref_id); return p ? (p.item_name || 'Untitled') + ' · ' + ((bizOf(p) || {}).name || '') + (p.status !== 'published' ? ' (hidden)' : '') : 'Removed product'; };
   const q = (C.featQ[kind] || '').trim().toLowerCase(), have = new Set(list.map(f => f.ref_id));
-  const cands = (kind === 'business' ? C.biz.filter(b => b.status === 'active').map(b => ({id: b.id, name: b.name, sub: b.category + (b.location ? ' · ' + b.location : '')}))
+  const cands = (kind === 'course' ? C.courses.filter(c => c.status === 'published').map(c => ({id: c.id, name: c.title, sub: catName(c.category_id) + ' · ' + money(c)}))
+    : kind === 'business' ? C.biz.filter(b => b.status === 'active').map(b => ({id: b.id, name: b.name, sub: b.category + (b.location ? ' · ' + b.location : '')}))
     : C.posts.filter(p => p.kind !== 'post' && publicPost(p)).map(p => ({id: p.id, name: p.item_name || 'Untitled', sub: ((bizOf(p) || {}).name || '') + (p.price ? ' · ' + p.price : '')})))
     .filter(c => !have.has(c.id) && (!q || (c.name + ' ' + c.sub).toLowerCase().includes(q))).slice(0, 12);
-  return '<div class="col"><div class="card"><h2>' + label + ' <span class="cnt">' + list.length + '</span></h2><p class="hint">Shown in this order in Local Finds and The Circle. Each card rotates every 60 seconds.</p><div class="ppl">'
+  return '<div class="col"><div class="card"><h2>' + label + ' <span class="cnt">' + list.length + '</span></h2><p class="hint">' + (kind === 'course' ? 'Shown in this order at the top of Learn & Grow.' : 'Shown in this order in Local Finds and The Circle.') + ' The carousel moves every 60 seconds.</p><div class="ppl">'
     + (list.length ? list.map((f, i) => '<div class="pp"><span class="av">' + (i + 1) + '</span><div class="nm">' + esc(nameOf(f)) + '</div><label class="switch go mini"><input type="checkbox" data-feat-on="' + esc(f.id) + '"' + (f.enabled ? ' checked' : '') + ' aria-label="Show in carousel"><span class="track"></span></label>'
       + '<button class="iconbtn" data-feat-move="' + kind + '" data-id="' + esc(f.ref_id) + '" data-dir="-1" aria-label="Move up"' + (i ? '' : ' disabled') + '>↑</button><button class="iconbtn" data-feat-move="' + kind + '" data-id="' + esc(f.ref_id) + '" data-dir="1" aria-label="Move down"' + (i < list.length - 1 ? '' : ' disabled') + '>↓</button><button class="btn sm danger" data-feat-rm="' + kind + '" data-id="' + esc(f.ref_id) + '">Remove</button></div>').join('') : '<p class="hint">Nothing featured yet.</p>')
-    + '</div><div class="field"><label for="fq-' + kind + '">Add ' + (kind === 'business' ? 'a business' : 'a product or service') + '</label><input id="fq-' + kind + '" type="search" value="' + esc(C.featQ[kind] || '') + '" placeholder="Search" data-feat-q="' + kind + '"></div><div class="ppl" id="fc-' + kind + '">'
-    + (cands.length ? cands.map(c => '<div class="pp"><div class="nm">' + esc(c.name) + '<small>' + esc(c.sub) + '</small></div><button class="btn sm primary" data-feat-add="' + kind + '" data-id="' + esc(c.id) + '">Add</button></div>').join('') : '<p class="hint">' + (kind === 'business' ? 'No more approved businesses to add.' : 'No more published products or services to add.') + '</p>') + '</div></div></div>';
+    + '</div><div class="field"><label for="fq-' + kind + '">Add ' + ({business: 'a business', product: 'a product or service', course: 'a course'})[kind] + '</label><input id="fq-' + kind + '" type="search" value="' + esc(C.featQ[kind] || '') + '" placeholder="Search" data-feat-q="' + kind + '"></div><div class="ppl" id="fc-' + kind + '">'
+    + (cands.length ? cands.map(c => '<div class="pp"><div class="nm">' + esc(c.name) + '<small>' + esc(c.sub) + '</small></div><button class="btn sm primary" data-feat-add="' + kind + '" data-id="' + esc(c.id) + '">Add</button></div>').join('') : '<p class="hint">' + ({business: 'No more approved businesses to add.', product: 'No more published products or services to add.', course: 'No more published courses to add.'})[kind] + '</p>') + '</div></div></div>';
 }
 async function saveFeatured(kind, ids) {
   try { await api.rpc('set_featured', {k: kind, ids}); await load(true); renderAdmin(); } catch (e) { toast(errMsg(e)); }
@@ -575,6 +579,7 @@ document.addEventListener('click', async e => {
     try { await api.q(sb().from('course_categories').update({position: j + 1}).eq('id', a.id)); await api.q(sb().from('course_categories').update({position: i + 1}).eq('id', b.id)); await load(true); renderAdmin(); } catch (er) { toast(errMsg(er)); }
     return;
   }
+  if (d.featToggle) { const k = d.featToggle, on = isFeat(k, d.id), ids = C.featured.filter(f => f.kind === k).map(f => f.ref_id); toast(on ? 'Removed from featured.' : 'Added to featured.'); saveFeatured(k, on ? ids.filter(x => x !== d.id) : ids.concat([d.id])); return; }
   if (d.featAdd) { const ids = C.featured.filter(f => f.kind === d.featAdd).map(f => f.ref_id).concat([d.id]); C.featQ[d.featAdd] = ''; saveFeatured(d.featAdd, ids); return; }
   if (d.featRm) { saveFeatured(d.featRm, C.featured.filter(f => f.kind === d.featRm && f.ref_id !== d.id).map(f => f.ref_id)); return; }
   if (d.featMove) { const ids = C.featured.filter(f => f.kind === d.featMove).map(f => f.ref_id), i = ids.indexOf(d.id), j = i + Number(d.dir); if (i < 0 || j < 0 || j >= ids.length) return; [ids[i], ids[j]] = [ids[j], ids[i]]; saveFeatured(d.featMove, ids); return; }

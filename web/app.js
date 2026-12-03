@@ -362,7 +362,8 @@ function personRow(p, sub, btns) {
   return '<div class="pp"><span class="av">' + esc(initials(p.name)) + '</span><div class="nm">' + esc(p.name) + (p.is_me ? ' (you)' : '') + '<small>' + sub + '</small></div>' + (btns || '') + '</div>';
 }
 function inviteBox(inv) {
-  return '<div class="inv"><div class="row-wrap"><b style="flex:1">' + esc(inv.label || (inv.kind === 'admin' ? 'New admin' : 'New user')) + '</b><span class="pill">' + (inv.kind === 'admin' ? 'Admin invite' : 'User invite') + '</span></div>'
+  return '<div class="inv"><div class="row-wrap"><b style="flex:1">' + esc(inv.label || (inv.kind === 'admin' ? 'New admin' : 'New user')) + '</b><span class="pill' + (inv.business ? ' ok' : '') + '">' + (inv.kind === 'admin' ? 'Admin invite' : inv.business ? 'Business user' : 'Regular user') + '</span></div>'
+    + (inv.kind === 'user' && inv.features ? (() => { const off = FEATS.filter(f => inv.features[f[0]] === false).map(f => f[1]); return off.length ? '<p class="hint">Off: ' + esc(off.join(', ')) + '</p>' : ''; })() : '')
     + (inv.calendars && inv.calendars.length ? '<div class="chips">' + inv.calendars.map(n => '<span class="pill">' + esc(n) + '</span>').join('') + '</div>' : '')
     + '<div class="linkbox"><input readonly value="' + esc(inviteURL(inv.token)) + '" aria-label="Invite link" id="inv-' + esc(inv.token) + '"><button class="btn sm primary" data-copy="#inv-' + esc(inv.token) + '">Copy</button><button class="btn sm danger" data-revoke="' + esc(inv.token) + '">Cancel</button></div>'
     + '<p class="hint">Made ' + esc(ago(inv.created_at)) + (inv.by ? ' by ' + esc(inv.by) : '') + '. Works once: whoever opens it first gets the access.</p></div>';
@@ -394,24 +395,28 @@ async function renderUsers() {
   const T = S.team, inv = T.invites.filter(i => i.kind === 'user');
   const cals = T.calendars || [];
   shell('users', 'Users', 'Your team members. Users work on the calendars you give them.', '',
-    '<div class="cols"><div class="col"><div class="card"><h2>Users <span class="cnt">' + T.users.length + '</span></h2><p class="hint">Users work on up to ' + CLIENT_CAP + ' client calendars each: they add and delete clients, edit posts, upload designs and send the client link for approval. Use <b>Features</b> to choose which tools each user gets.</p><div class="ppl">'
+    '<div class="cols"><div class="col"><div class="card"><h2>Users <span class="cnt">' + T.users.length + '</span></h2><p class="hint">Users work on up to ' + CLIENT_CAP + ' client calendars each: they add and delete clients, edit posts, upload designs and send the client link for approval. Use <b>Edit access</b> to change a user’s account type and tools.</p><div class="ppl">'
     + (T.users.length ? T.users.map(u => { const off = FEATS.filter(f => u.features && u.features[f[0]] === false).map(f => f[1]);
         return personRow(u, u.calendars.length + ' of ' + CLIENT_CAP + ' clients' + (u.calendars.length ? ': ' + u.calendars.slice(0, 3).map(c => esc(c.name)).join(', ') + (u.calendars.length > 3 ? '…' : '') : '') + ' · seen ' + esc(ago(u.last_seen))
-          + (off.length ? '<br><span class="pill warn">Off: ' + esc(off.join(', ')) + '</span>' : '') + (u.business ? ' <span class="pill ok">Business owner</span>' : ''),
-          '<button class="btn sm" data-features="' + esc(u.id) + '">Features</button><button class="btn sm" data-edit-user="' + esc(u.id) + '">Calendars</button><button class="btn sm" data-viewas-person="' + esc(u.id) + '">View as</button><button class="btn sm danger" data-rm-user="' + esc(u.id) + '" data-name="' + esc(u.name) + '">Remove</button>'); }).join('') : '<p class="hint">No users yet. Add one on the right.</p>')
+          + (off.length ? '<br><span class="pill warn">Off: ' + esc(off.join(', ')) + '</span>' : '') + ' ' + (u.business ? '<span class="pill ok">Business user</span>' : '<span class="pill">Regular user</span>'),
+          '<button class="btn sm" data-features="' + esc(u.id) + '">Edit access</button><button class="btn sm" data-edit-user="' + esc(u.id) + '">Calendars</button><button class="btn sm" data-viewas-person="' + esc(u.id) + '">View as</button><button class="btn sm danger" data-rm-user="' + esc(u.id) + '" data-name="' + esc(u.name) + '">Remove</button>'); }).join('') : '<p class="hint">No users yet. Add one on the right.</p>')
     + '</div></div>' + (S.role === 'admin' ? '<div class="card"><h2>Admins <span class="cnt">' + (T.admins.length + T.supers.length) + '</span></h2><div class="ppl">' + T.supers.map(s => personRow(s, 'Super admin')).join('') + T.admins.map(a => personRow(a, 'Admin')).join('') + '</div><p class="hint">Only the super admin can add or remove admins.</p></div>' : '') + '</div>'
-    + '<div class="col"><form class="card" id="addUser"><h2>Add a user</h2><p class="hint">Pick their calendars (up to ' + CLIENT_CAP + '), then send them the one-time invite link.</p>'
+    + '<div class="col"><form class="card" id="addUser"><h2>Add a user</h2><p class="hint">Choose the account type and tools, then send them the one-time invite link. Calendars are optional; users can add their own clients later.</p>'
     + (S.limit ? '<p class="' + (S.limit.used >= S.limit.max ? 'pill warn' : 'hint') + '">You’ve added ' + S.limit.used + ' of ' + S.limit.max + ' users' + (S.limit.used >= S.limit.max ? '. Ask the super admin to raise your limit.' : '.') + '</p>' : '')
     + '<div class="field"><label for="us-name">Who is it for?</label><input id="us-name" maxlength="80" placeholder="e.g. Aikyy (designer)"></div>'
-    + '<div class="field"><span class="flabel">Calendars they can work on</span><div class="checks">' + (cals.length ? cals.map(c => '<label class="check"><input type="checkbox" name="uc" value="' + esc(c.id) + '"> ' + esc(c.name) + '</label>').join('') : '<p class="hint">Create a calendar first.</p>') + '</div></div>'
+    + '<div class="field"><span class="flabel">Account type</span><div class="types">' + typeOpt('ut', 'regular', true) + typeOpt('ut', 'business', false) + '</div></div>'
+    + '<div class="field"><span class="flabel">Features</span><div class="checks">' + FEATS.map(([k, l]) => '<label class="check"><input type="checkbox" name="uf-new" value="' + k + '" checked> ' + l + '</label>').join('') + '</div></div>'
+    + '<div class="field"><span class="flabel">Calendars they can work on <span>Optional</span></span><div class="checks">' + (cals.length ? cals.map(c => '<label class="check"><input type="checkbox" name="uc" value="' + esc(c.id) + '"> ' + esc(c.name) + '</label>').join('') : '<p class="hint">Create a calendar first.</p>') + '</div></div>'
     + '<div class="row-end"><button class="btn primary" type="submit"' + (S.limit && S.limit.used >= S.limit.max ? ' disabled' : '') + '>Create user invite</button></div></form>'
     + '<div class="card"><h2>Waiting to be accepted <span class="cnt">' + inv.length + '</span></h2>' + (inv.length ? inv.map(inviteBox).join('') : '<p class="hint">No open user invites.</p>') + '</div></div></div>');
+  wireTypes($('#addUser'), 'ut', 'uf-new');
   $('#addUser').addEventListener('submit', async e => {
     e.preventDefault();
     const ids = Array.from(document.querySelectorAll('input[name=uc]:checked')).map(x => x.value);
-    if (!ids.length) { toast('Pick at least one calendar.'); return; }
     if (ids.length > CLIENT_CAP) { toast('A user can work on up to ' + CLIENT_CAP + ' client calendars.'); return; }
-    try { await api.rpc('create_invite', {kind: 'user', label: $('#us-name').value.trim(), calendars: ids}); await refreshAccess(); toast('User invite created. Copy the link and send it.'); renderUsers(); }
+    const feats = {}; document.querySelectorAll('input[name=uf-new]').forEach(x => { feats[x.value] = x.checked; });
+    const biz = (document.querySelector('input[name=ut]:checked') || {}).value === 'business';
+    try { await api.rpc('create_invite', {kind: 'user', label: $('#us-name').value.trim(), calendars: ids, features: feats, business: biz}); await refreshAccess(); toast('User invite created. Copy the link and send it.'); renderUsers(); }
     catch (err) { toast(errMsg(err)); }
   });
 }
@@ -428,14 +433,31 @@ function editUser(id) {
   });
 }
 const FEATS = [['planner', 'Planner'], ['focus', 'Focus timer'], ['sops', 'SOP library'], ['community', 'Community']];
+const typeOpt = (name, v, on) => '<label class="type"><input type="radio" name="' + name + '" value="' + v + '"' + (on ? ' checked' : '') + '><span><b>' + (v === 'business' ? 'Business user' : 'Regular user') + '</b><small>' + (v === 'business' ? 'Gets a business profile in Local Finds and can post products, services and courses. Community is always on.' : 'Uses the tools you pick below. Can request business access later.') + '</small></span></label>';
+// Business users always keep Community: tick it and lock it while Business is chosen.
+function wireTypes(root, typeName, featName) {
+  const sync = () => { const biz = (root.querySelector('input[name=' + typeName + ']:checked') || {}).value === 'business';
+    const c = root.querySelector('input[name=' + featName + '][value=community]'); if (!c) return;
+    if (biz) c.checked = true; c.disabled = biz; c.closest('label').title = biz ? 'Business users always have Community.' : ''; };
+  root.addEventListener('change', e => { if (e.target.name === typeName) sync(); }); sync();
+}
 function editFeatures(id) {
   const u = S.team.users.find(x => x.id === id); if (!u) return;
-  modal('<form id="ufForm"><h2>' + esc(u.name) + '’s features</h2><p class="hint">Choose which tools ' + esc(u.name) + ' gets. Turning one off hides it for them right away; their saved items are kept and come back if you turn it on again.</p>'
-    + FEATS.map(([k, l]) => '<label class="switch go"><input type="checkbox" name="uf" value="' + k + '"' + (!u.features || u.features[k] !== false ? ' checked' : '') + '><span class="track"></span><span><b>' + l + '</b></span></label>').join('')
-    + '<div class="row-end"><button type="button" class="btn" data-mclose>Cancel</button><button class="btn primary" type="submit">Save features</button></div></form>');
-  $('#ufForm').addEventListener('submit', async e => {
-    e.preventDefault(); const f = {}; document.querySelectorAll('input[name=uf]').forEach(x => { f[x.value] = x.checked; });
-    try { await api.rpc('set_user_features', {uid: id, feats: f}); closeModal(); toast('Features updated.'); renderUsers(); } catch (err) { toast(errMsg(err)); }
+  modal('<form id="ufForm"><h2>' + esc(u.name) + '’s access</h2>'
+    + '<div class="field"><span class="flabel">Account type</span><div class="types">' + typeOpt('et', 'regular', !u.business) + typeOpt('et', 'business', !!u.business) + '</div></div>'
+    + '<div class="field"><span class="flabel">Features</span><p class="hint">Turning a tool off hides it right away. Their saved items are kept and come back if you turn it on again.</p>'
+    + FEATS.map(([k, l]) => '<label class="switch go"><input type="checkbox" name="uf" value="' + k + '"' + (!u.features || u.features[k] !== false ? ' checked' : '') + '><span class="track"></span><span><b>' + l + '</b></span></label>').join('') + '</div>'
+    + (u.business ? '<p class="hint">Switching to Regular hides their business, posts and courses from Community. Switching back shows them again.</p>' : '')
+    + '<div class="row-end"><button type="button" class="btn" data-mclose>Cancel</button><button class="btn primary" type="submit">Save</button></div></form>');
+  const f = $('#ufForm'); wireTypes(f, 'et', 'uf');
+  f.addEventListener('submit', async e => {
+    e.preventDefault(); const feats = {}; f.querySelectorAll('input[name=uf]').forEach(x => { feats[x.value] = x.checked; });
+    const biz = (f.querySelector('input[name=et]:checked') || {}).value === 'business';
+    try {
+      await api.rpc('set_user_features', {uid: id, feats});
+      if (biz !== !!u.business) await api.rpc('set_user_business', {uid: id, on_: biz});
+      closeModal(); toast('Access updated.'); renderUsers();
+    } catch (err) { toast(errMsg(err)); }
   });
 }
 function editLimit(id, name, max) {
