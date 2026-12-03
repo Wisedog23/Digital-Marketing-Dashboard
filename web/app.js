@@ -44,6 +44,7 @@ const IC = {
   down: '<path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19.5h14"/>',
   timer: '<circle cx="12" cy="13" r="7.5"/><path d="M12 9v4l2.5 2M9.5 2.5h5M12 2.5v3"/>',
   folder: '<path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2v-10Z"/>',
+  globe: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.6 3.5 5.4 3.5 8.5s-1 5.9-3.5 8.5c-2.5-2.6-3.5-5.4-3.5-8.5s1-5.9 3.5-8.5Z"/>',
   plan: '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 9.5h16M8 3v4M16 3v4M8 13.5l1.8 1.8L13 12"/>'
 };
 const ico = k => '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">' + IC[k] + '</svg>';
@@ -93,17 +94,50 @@ async function afterName() {
   window.addEventListener('hashchange', route);
   route();
 }
+const ALL_ON = {planner: true, focus: true, sops: true, community: true};
+const has = f => !(S.features && S.features[f] === false);
 async function refreshAccess() {
-  try { S.realRole = (await api.rpc('my_access')).role || 'none'; }
+  try { const a = await api.rpc('my_access'); S.realRole = a.role || 'none'; S.myFeatures = Object.assign({}, ALL_ON, a.features || {}); S.business = a.business || {}; S.limit = a.limit || null; S.clients = a.clients || 0; }
   catch (e) {
     try { S.realRole = (await api.rpc('is_admin')) ? 'admin' : 'none'; } catch (e2) { S.realRole = 'none'; }
     if (S.realRole === 'none') { try { const m = await api.q(sb.from('members').select('role').eq('user_id', S.user.id)); S.realRole = m.some(x => x.role === 'owner' || x.role === 'admin') ? 'user' : m.length ? 'client' : 'none'; } catch (e3) {} }
   }
   applyViewAs();
 }
+// View as: the super admin can preview as any admin or user (or a generic admin/user view);
+// an admin can preview as a specific user. Nobody can view as a super admin, and users can't switch at all.
 function applyViewAs() {
-  const v = S.realRole === 'superadmin' ? (read('cc-viewas') || '') : '';
-  S.role = (v === 'admin' || v === 'user') ? v : S.realRole;
+  S.as = null; let v = '';
+  if (S.realRole === 'superadmin' || S.realRole === 'admin') {
+    try { S.as = JSON.parse(sessionStorage.getItem('cc-as') || 'null'); } catch (e) { S.as = null; }
+    if (S.as && (!S.as.id || !['admin', 'user'].includes(S.as.role) || (S.as.role === 'admin' && S.realRole !== 'superadmin'))) { S.as = null; try { sessionStorage.removeItem('cc-as'); } catch (e) {} }
+    if (!S.as && S.realRole === 'superadmin') v = read('cc-viewas') || '';
+  }
+  S.role = S.as ? S.as.role : (v === 'admin' || v === 'user') ? v : S.realRole;
+  S.features = S.as ? Object.assign({}, ALL_ON, S.as.features || {}) : (S.myFeatures || ALL_ON);
+  S.preview = !!S.as || S.role !== S.realRole;
+}
+function endViewAs() { try { sessionStorage.removeItem('cc-as'); } catch (e) {} store('cc-viewas', null); applyViewAs(); }
+async function viewAsPerson(uid) {
+  try {
+    const p = await api.rpc('admin_view_user', {uid});
+    try { sessionStorage.setItem('cc-as', JSON.stringify({id: p.id, role: p.role, name: p.name, features: p.features})); } catch (e) {}
+    store('cc-viewas', null); applyViewAs(); closeModal(); toast('Now viewing as ' + p.name + '.'); location.hash = '#/'; route();
+  } catch (e) { toast(errMsg(e)); }
+}
+async function openPersonPicker() {
+  modal('<h2>View as a specific person</h2><p class="hint">Loading…</p>');
+  await loadTeam(); if (!S.team) { closeModal(); return; }
+  const T = S.team, row = (p, role) => '<div class="pp"><span class="av">' + esc(initials(p.name)) + '</span><div class="nm">' + esc(p.name) + '<small>' + role + '</small></div><button class="btn sm primary" data-viewas-person="' + esc(p.id) + '">View as</button></div>';
+  modal('<h2>View as a specific person</h2><p class="hint">See the app the way they see it: their menu, features and client calendars. Their private planner, focus timer and SOPs stay private.</p><div class="ppl">'
+    + (S.realRole === 'superadmin' ? T.admins.map(a => row(a, 'Admin')).join('') : '') + T.users.map(u => row(u, 'User')).join('')
+    + ((S.realRole === 'superadmin' ? T.admins.length : 0) + T.users.length ? '' : '<p class="hint">No one to view as yet.</p>') + '</div><div class="row-end"><button class="btn" data-mclose>Close</button></div>');
+}
+function previewNote(what) {
+  return '<div class="card"><div class="empty-c">' + capy('thinking', 'mid') + '<h2>' + esc(what) + ' is private</h2><p class="hint">' + (S.as ? esc(S.as.name) + '’s ' : 'Each user’s ') + esc(what.toLowerCase()) + ' belongs to them, so it isn’t shown in this preview. They see their own items here.</p><button class="btn primary" data-viewas-off>Back to my view</button></div></div>';
+}
+function featureOff(what) {
+  return '<div class="card"><div class="empty-c">' + capy('tired', 'mid') + '<h2>' + esc(what) + ' is turned off</h2><p class="hint">' + (S.preview ? 'This feature is switched off for this person.' : 'Your admin has switched this feature off for your account. Ask them if you need it.') + '</p><a class="btn" href="#/">Back to dashboard</a></div></div>';
 }
 
 // ---------------------------------------------------------------- gates (name, errors)
@@ -137,8 +171,8 @@ function sidebar(active) {
       + navLink('#/c/' + id, 'cal', 'Calendar', active === 'wcal') + navLink('#/c/' + id + '/list', 'list', 'All posts', active === 'wlist')
       + navLink('#/c/' + id + '/approvals', 'check', 'Approvals', active === 'wapp', pend && r !== 'client' ? '<span class="nb">' + pend + '</span>' : '')
       + (isTeam() && canEditWs() ? '<button data-share>' + ico('link') + '<span class="nl">Share with client</span></button>' : '')
-      + (isAdminUp() ? navLink('#/c/' + id + '/settings', 'gear', 'Calendar settings', active === 'wset') : '')
-      + (r === 'user' ? '<p class="nav-h">My workspace</p>' + navLink('#/', 'dash', 'Dashboard', false) + navLink('#/planner', 'plan', 'Planner', false) + navLink('#/focus', 'timer', 'Focus timer', false) + navLink('#/sops', 'folder', 'SOP library', false) + navLink('#/calendars', 'cal', 'Content planner', false) + navLink('#/announcements', 'mega', 'Announcements', false, annBadge)
+      + (canEditWs() ? navLink('#/c/' + id + '/settings', 'gear', 'Calendar settings', active === 'wset') : '')
+      + (r === 'user' ? '<p class="nav-h">My workspace</p>' + navLink('#/', 'dash', 'Dashboard', false) + userNav('') + navLink('#/calendars', 'cal', 'Content planner', false) + (has('community') ? navLink('#/community', 'globe', 'Community', false) : '') + navLink('#/announcements', 'mega', 'Announcements', false, annBadge)
         : isTeam() ? '<p class="nav-h">Workspace</p>' + navLink('#/', 'dash', 'Dashboard', false) + navLink('#/announcements', 'mega', 'Announcements', false, annBadge) : '')
       + '</nav>';
   } else {
@@ -146,27 +180,33 @@ function sidebar(active) {
     if (r === 'superadmin' || r === 'admin') {
       h += '<p class="nav-h">Overview</p>' + navLink('#/', 'dash', 'Dashboard', active === 'home') + navLink('#/calendars', 'cal', 'Client calendars', active === 'cals')
         + '<p class="nav-h">People</p>' + (r === 'superadmin' ? navLink('#/admins', 'shield', 'Admins', active === 'admins') : '') + navLink('#/users', 'users', 'Users', active === 'users')
-        + '<p class="nav-h">Communication</p>' + navLink('#/announcements', 'mega', 'Announcements', active === 'anns', annBadge);
+        + '<p class="nav-h">Communication</p>' + navLink('#/announcements', 'mega', 'Announcements', active === 'anns', annBadge)
+        + '<p class="nav-h">Community</p>' + navLink('#/community', 'globe', 'Community', active === 'community') + navLink('#/community-admin', 'gear', 'Community admin', active === 'cadmin', S.pendingBiz ? '<span class="nb hot">' + S.pendingBiz + '</span>' : '');
     } else if (r === 'user') {
-      h += '<p class="nav-h">My workspace</p>' + navLink('#/', 'dash', 'Dashboard', active === 'home') + navLink('#/planner', 'plan', 'Planner', active === 'planner') + navLink('#/focus', 'timer', 'Focus timer', active === 'focus') + navLink('#/sops', 'folder', 'SOP library', active === 'sops')
-        + '<p class="nav-h">Clients</p>' + navLink('#/calendars', 'cal', 'Content planner', active === 'cals') + navLink('#/announcements', 'mega', 'Announcements', active === 'anns', annBadge);
+      h += '<p class="nav-h">My workspace</p>' + navLink('#/', 'dash', 'Dashboard', active === 'home') + userNav(active)
+        + '<p class="nav-h">Clients</p>' + navLink('#/calendars', 'cal', 'Content planner', active === 'cals') + (has('community') ? navLink('#/community', 'globe', 'Community', active === 'community') : '') + navLink('#/announcements', 'mega', 'Announcements', active === 'anns', annBadge);
     } else {
       h += navLink('#/', 'cal', 'My calendars', active === 'home');
     }
     h += '</nav>';
   }
   h += '<div class="side-foot">'
-    + (S.realRole === 'superadmin' ? '<label class="viewas">View as <select id="viewAs"><option value="">Super admin</option><option value="admin"' + (S.role === 'admin' ? ' selected' : '') + '>Admin</option><option value="user"' + (S.role === 'user' ? ' selected' : '') + '>User</option></select></label>' : '')
+    + (S.realRole === 'superadmin' || S.realRole === 'admin' ? '<label class="viewas">View as <select id="viewAs">'
+        + (S.realRole === 'superadmin' ? '<option value="">Super admin (you)</option><option value="admin"' + (!S.as && S.role === 'admin' ? ' selected' : '') + '>Any admin</option><option value="user"' + (!S.as && S.role === 'user' ? ' selected' : '') + '>Any user</option>' : '<option value="">Admin (you)</option>')
+        + (S.as ? '<option value="person" selected>' + esc(S.as.name) + '</option>' : '') + '<option value="pick">A specific person…</option></select></label>' : '')
     + '<div class="me"><span class="av">' + esc(initials(S.name)) + '</span><span class="t"><b>' + esc(S.name) + '</b><span class="role ' + S.role + '">' + ROLE_LABEL[S.role] + '</span></span></div>'
-    + '<div class="row-wrap" style="padding:0 6px"><button class="linkbtn" data-rename>Change name</button>' + (S.realRole !== 'superadmin' && S.realRole !== 'client' ? ' · <a class="linkbtn" href="#/super">Super admin sign-in</a>' : '') + '</div></div>';
+    + '<div class="row-wrap" style="padding:0 6px"><button class="linkbtn" data-rename>Change name</button></div></div>';
   return h;
 }
+function userNav(active) {
+  return (has('planner') ? navLink('#/planner', 'plan', 'Planner', active === 'planner') : '') + (has('focus') ? navLink('#/focus', 'timer', 'Focus timer', active === 'focus') : '') + (has('sops') ? navLink('#/sops', 'folder', 'SOP library', active === 'sops') : '');
+}
 function shell(active, title, sub, actions, body) {
-  const viewbar = S.realRole === 'superadmin' && S.role !== 'superadmin'
-    ? '<div class="viewbar"><span class="grow">You’re viewing the app as <b>' + ROLE_LABEL[S.role] + '</b>. Changes you make still count as you.</span><button class="btn sm primary" data-viewas-off>Back to super admin</button></div>' : '';
+  const viewbar = S.preview
+    ? '<div class="viewbar"><span class="grow">You’re viewing the app as <b>' + (S.as ? esc(S.as.name) + ' (' + ROLE_LABEL[S.as.role] + ')' : 'any ' + ROLE_LABEL[S.role].toLowerCase()) + '</b>. Changes you make still count as you.</span><button class="btn sm primary" data-viewas-off>Back to my view</button></div>' : '';
   $('#app').innerHTML = '<div id="ticker" class="ticker" hidden></div><div class="shell"><aside class="side" id="side">' + sidebar(active) + '</aside><div class="side-scrim" id="sideScrim" hidden></div>'
     + '<div class="main"><header class="topbar"><div class="tb"><button class="menu" id="menuBtn" aria-label="Open menu">' + ico('menu') + '</button>'
-    + '<div class="t"><h1 tabindex="-1" id="pageTitle">' + esc(title) + '</h1>' + (sub ? '<p>' + esc(sub) + '</p>' : '') + '</div><div class="row-wrap">' + (S.role === 'user' ? '<a class="pomochip" id="pomoChip" href="#/focus" hidden><img src="capy/focusing.webp" alt=""><span></span></a>' : '') + (actions || '') + '</div></div></header>'
+    + '<div class="t"><h1 tabindex="-1" id="pageTitle">' + esc(title) + '</h1>' + (sub ? '<p>' + esc(sub) + '</p>' : '') + '</div><div class="row-wrap">' + (S.role === 'user' && has('focus') && !S.preview ? '<a class="pomochip" id="pomoChip" href="#/focus" hidden><img src="capy/focusing.webp" alt=""><span></span></a>' : '') + (actions || '') + '</div></div></header>'
     + '<div class="content">' + viewbar + body + '</div></div></div>';
   renderTicker();
   document.title = title + ' · ' + APP;
@@ -260,9 +300,18 @@ function renderAnnList() {
 }
 
 // ---------------------------------------------------------------- dashboard & calendars
-async function loadStats() { try { S.stats = await api.rpc('calendar_stats'); } catch (e) { S.stats = null; S.statsErr = e; } }
+async function loadStats() {
+  try { S.stats = S.as ? (await api.rpc('admin_view_user', {uid: S.as.id})).calendars : await api.rpc('calendar_stats'); } catch (e) { S.stats = null; S.statsErr = e; }
+  if (S.realRole === 'superadmin' || S.realRole === 'admin') { try { S.pendingBiz = ((await api.rpc('community_admin_overview')).requests || []).filter(r => r.status === 'pending').length; } catch (e) {} }
+}
+const CLIENT_CAP = 20;
+function newCalBtn() {
+  if (!isTeam() || S.preview) return '';
+  if (S.role === 'user') return S.clients >= CLIENT_CAP ? '<span class="pill warn">' + CLIENT_CAP + ' of ' + CLIENT_CAP + ' clients</span>' : '<span class="hint">' + S.clients + ' of ' + CLIENT_CAP + ' clients</span><button class="btn primary" data-newcal>+ New calendar</button>';
+  return '<button class="btn primary" data-newcal>+ New calendar</button>';
+}
 function calTable(list) {
-  if (!list.length) return '<div class="empty">' + (isAdminUp() ? 'No client calendars yet. Click <b>New calendar</b> to add one.' : 'No calendars yet. An admin will add you to one.') + '</div>';
+  if (!list.length) return '<div class="empty">' + (isTeam() ? 'No client calendars yet. Click <b>New calendar</b> to add one.' : 'No calendars yet.') + '</div>';
   return '<div class="tablewrap"><table><thead><tr><th>Client</th><th class="num">Posts</th><th class="num hide-sm">Ready</th><th>Client approved</th><th class="num hide-sm">Designs</th><th class="hide-sm">Next post</th><th class="hide-sm">Last activity</th><th></th></tr></thead><tbody>'
     + list.map(c => { const pct = c.posts ? Math.round(c.approved / c.posts * 100) : 0;
       return '<tr><td><span class="client">' + logoHTML(c) + '<span>' + esc(c.name) + '<br><span class="hint">' + esc(c.title || '') + '</span></span></span></td>'
@@ -277,7 +326,7 @@ async function renderHome(which) {
   await loadStats();
   const list = S.stats || [];
   if (S.role === 'client' && list.length === 1 && which !== 'cals') { location.replace('#/c/' + list[0].id); return; }
-  const newBtn = isAdminUp() ? '<button class="btn primary" data-newcal>+ New calendar</button>' : '';
+  const newBtn = newCalBtn();
   if (isAdminUp() && which !== 'cals') {
     const T = list.reduce((a, c) => ({posts: a.posts + c.posts, approved: a.approved + c.approved, comments: a.comments + c.comments, ready: a.ready + c.ready}), {posts: 0, approved: 0, comments: 0, ready: 0});
     const behind = list.filter(c => c.posts && c.approved / c.posts < .5).length;
@@ -285,7 +334,9 @@ async function renderHome(which) {
     shell('home', S.role === 'superadmin' ? 'Super admin dashboard' : 'Admin dashboard', 'Every client calendar at a glance', newBtn,
       '<div class="kpis">' + kpi('Client calendars', list.length, behind + ' under half approved') + kpi('Posts planned', T.posts, T.ready + ' ready or later')
       + kpi('Client approved', T.approved, (T.posts ? Math.round(T.approved / T.posts * 100) : 0) + '% of all posts') + kpi('Waiting on clients', T.posts - T.approved, 'posts not yet approved')
-      + kpi('Comments', T.comments, 'across all calendars') + '</div><h2 style="font-size:17px">Client calendars</h2>' + calTable(list));
+      + kpi('Comments', T.comments, 'across all calendars') + '</div>'
+      + (S.pendingBiz && !S.preview ? '<div class="viewbar"><span class="grow"><b>' + S.pendingBiz + ' business access request' + (S.pendingBiz === 1 ? '' : 's') + '</b> waiting for review.</span><a class="btn sm primary" href="#/community-admin">Review</a></div>' : '')
+      + '<h2 style="font-size:17px">Client calendars</h2>' + calTable(list));
   } else {
     shell(which === 'cals' ? 'cals' : 'home', S.role === 'user' ? 'Content planner' : which === 'cals' ? 'Client calendars' : 'My calendars', S.role === 'client' ? 'Calendars shared with you for approval' : isAdminUp() ? '' : 'The client calendars you work on', newBtn, calTable(list));
   }
@@ -299,7 +350,7 @@ function openNewCal() {
   $('#nc-name').focus();
   $('#ncForm').addEventListener('submit', async e => {
     e.preventDefault();
-    try { const id = await api.rpc('create_workspace', {ws: {name: $('#nc-name').value.trim(), title: $('#nc-title').value.trim(), subtitle: $('#nc-sub').value.trim(), my_name: S.name}}); closeModal(); location.hash = '#/c/' + id; }
+    try { const id = await api.rpc('create_workspace', {ws: {name: $('#nc-name').value.trim(), title: $('#nc-title').value.trim(), subtitle: $('#nc-sub').value.trim(), my_name: S.name}}); closeModal(); S.clients++; location.hash = '#/c/' + id; }
     catch (err) { toast(errMsg(err)); }
   });
 }
@@ -322,10 +373,11 @@ async function renderAdmins() {
   await loadTeam(); if (!S.team || location.hash !== '#/admins') return;
   const T = S.team, inv = T.invites.filter(i => i.kind === 'admin');
   shell('admins', 'Admins', 'Only you, the super admin, can add or remove admins.', '',
-    '<div class="cols"><div class="col"><div class="card"><h2>Admins <span class="cnt">' + T.admins.length + '</span></h2><p class="hint">Admins see every client calendar, create calendars, add and remove users, and post announcements to users.</p><div class="ppl">'
-    + (T.admins.length ? T.admins.map(a => personRow(a, 'Admin since ' + esc(nice(String(a.since).slice(0, 10), {month: 'short', day: 'numeric', year: 'numeric'})) + ' · seen ' + esc(ago(a.last_seen)), '<button class="btn sm danger" data-rm-admin="' + esc(a.id) + '" data-name="' + esc(a.name) + '">Remove</button>')).join('') : '<p class="hint">No admins yet. Add one on the right.</p>')
+    '<div class="cols"><div class="col"><div class="card"><h2>Admins <span class="cnt">' + T.admins.length + '</span></h2><p class="hint">Admins see every client calendar, create calendars, add and remove users up to their limit, choose each user’s features, and post announcements to users.</p><div class="ppl">'
+    + (T.admins.length ? T.admins.map(a => personRow(a, 'Has added ' + a.used + ' of ' + a.max_users + ' users · seen ' + esc(ago(a.last_seen)),
+        '<button class="btn sm" data-limit="' + esc(a.id) + '" data-name="' + esc(a.name) + '" data-max="' + a.max_users + '">User limit</button><button class="btn sm" data-viewas-person="' + esc(a.id) + '">View as</button><button class="btn sm danger" data-rm-admin="' + esc(a.id) + '" data-name="' + esc(a.name) + '">Remove</button>')).join('') : '<p class="hint">No admins yet. Add one on the right.</p>')
     + '</div></div><div class="card"><h2>Super admins <span class="cnt">' + T.supers.length + '</span></h2><div class="ppl">' + T.supers.map(s => personRow(s, 'Super admin · seen ' + esc(ago(s.last_seen)))).join('') + '</div>'
-    + '<p class="hint">Each browser you use signs in once with your super admin code at <b>Super admin sign-in</b>.</p></div></div>'
+    + '<p class="hint">To use super admin in another browser, open this site with <b>#/super</b> at the end of the address and enter your super admin code. The sign-in isn’t linked anywhere in the app.</p></div></div>'
     + '<div class="col"><form class="card" id="addAdmin"><h2>Add an admin</h2><p class="hint">You’ll get a one-time invite link. Send it to them; they open it, enter their name and become an admin.</p>'
     + '<div class="field"><label for="ad-name">Who is it for?</label><input id="ad-name" maxlength="80" placeholder="e.g. Maria (ops lead)"></div><div class="row-end"><button class="btn primary" type="submit">Create admin invite</button></div></form>'
     + '<div class="card"><h2>Waiting to be accepted <span class="cnt">' + inv.length + '</span></h2>' + (inv.length ? inv.map(inviteBox).join('') : '<p class="hint">No open admin invites.</p>') + '</div></div></div>');
@@ -338,24 +390,28 @@ async function renderAdmins() {
 async function renderUsers() {
   if (!isAdminUp()) { denied(); return; }
   shell('users', 'Users', 'Your team members. Users work on the calendars you give them.', '', '<p class="hint">Loading…</p>');
-  await loadTeam(); if (!S.team || location.hash !== '#/users') return;
+  await Promise.all([loadTeam(), refreshAccess()]); if (!S.team || location.hash !== '#/users') return;
   const T = S.team, inv = T.invites.filter(i => i.kind === 'user');
   const cals = T.calendars || [];
   shell('users', 'Users', 'Your team members. Users work on the calendars you give them.', '',
-    '<div class="cols"><div class="col"><div class="card"><h2>Users <span class="cnt">' + T.users.length + '</span></h2><p class="hint">Users edit posts and upload designs on their calendars, and send the client link for approval. They can’t add people, create calendars or post announcements.</p><div class="ppl">'
-    + (T.users.length ? T.users.map(u => personRow(u, (u.calendars.length ? u.calendars.map(c => esc(c.name)).join(', ') : 'No calendars yet') + ' · seen ' + esc(ago(u.last_seen)),
-        '<button class="btn sm" data-edit-user="' + esc(u.id) + '">Calendars</button><button class="btn sm danger" data-rm-user="' + esc(u.id) + '" data-name="' + esc(u.name) + '">Remove</button>')).join('') : '<p class="hint">No users yet. Add one on the right.</p>')
+    '<div class="cols"><div class="col"><div class="card"><h2>Users <span class="cnt">' + T.users.length + '</span></h2><p class="hint">Users work on up to ' + CLIENT_CAP + ' client calendars each: they add and delete clients, edit posts, upload designs and send the client link for approval. Use <b>Features</b> to choose which tools each user gets.</p><div class="ppl">'
+    + (T.users.length ? T.users.map(u => { const off = FEATS.filter(f => u.features && u.features[f[0]] === false).map(f => f[1]);
+        return personRow(u, u.calendars.length + ' of ' + CLIENT_CAP + ' clients' + (u.calendars.length ? ': ' + u.calendars.slice(0, 3).map(c => esc(c.name)).join(', ') + (u.calendars.length > 3 ? '…' : '') : '') + ' · seen ' + esc(ago(u.last_seen))
+          + (off.length ? '<br><span class="pill warn">Off: ' + esc(off.join(', ')) + '</span>' : '') + (u.business ? ' <span class="pill ok">Business owner</span>' : ''),
+          '<button class="btn sm" data-features="' + esc(u.id) + '">Features</button><button class="btn sm" data-edit-user="' + esc(u.id) + '">Calendars</button><button class="btn sm" data-viewas-person="' + esc(u.id) + '">View as</button><button class="btn sm danger" data-rm-user="' + esc(u.id) + '" data-name="' + esc(u.name) + '">Remove</button>'); }).join('') : '<p class="hint">No users yet. Add one on the right.</p>')
     + '</div></div>' + (S.role === 'admin' ? '<div class="card"><h2>Admins <span class="cnt">' + (T.admins.length + T.supers.length) + '</span></h2><div class="ppl">' + T.supers.map(s => personRow(s, 'Super admin')).join('') + T.admins.map(a => personRow(a, 'Admin')).join('') + '</div><p class="hint">Only the super admin can add or remove admins.</p></div>' : '') + '</div>'
-    + '<div class="col"><form class="card" id="addUser"><h2>Add a user</h2><p class="hint">Pick their calendars, then send them the one-time invite link.</p>'
+    + '<div class="col"><form class="card" id="addUser"><h2>Add a user</h2><p class="hint">Pick their calendars (up to ' + CLIENT_CAP + '), then send them the one-time invite link.</p>'
+    + (S.limit ? '<p class="' + (S.limit.used >= S.limit.max ? 'pill warn' : 'hint') + '">You’ve added ' + S.limit.used + ' of ' + S.limit.max + ' users' + (S.limit.used >= S.limit.max ? '. Ask the super admin to raise your limit.' : '.') + '</p>' : '')
     + '<div class="field"><label for="us-name">Who is it for?</label><input id="us-name" maxlength="80" placeholder="e.g. Aikyy (designer)"></div>'
     + '<div class="field"><span class="flabel">Calendars they can work on</span><div class="checks">' + (cals.length ? cals.map(c => '<label class="check"><input type="checkbox" name="uc" value="' + esc(c.id) + '"> ' + esc(c.name) + '</label>').join('') : '<p class="hint">Create a calendar first.</p>') + '</div></div>'
-    + '<div class="row-end"><button class="btn primary" type="submit">Create user invite</button></div></form>'
+    + '<div class="row-end"><button class="btn primary" type="submit"' + (S.limit && S.limit.used >= S.limit.max ? ' disabled' : '') + '>Create user invite</button></div></form>'
     + '<div class="card"><h2>Waiting to be accepted <span class="cnt">' + inv.length + '</span></h2>' + (inv.length ? inv.map(inviteBox).join('') : '<p class="hint">No open user invites.</p>') + '</div></div></div>');
   $('#addUser').addEventListener('submit', async e => {
     e.preventDefault();
     const ids = Array.from(document.querySelectorAll('input[name=uc]:checked')).map(x => x.value);
     if (!ids.length) { toast('Pick at least one calendar.'); return; }
-    try { await api.rpc('create_invite', {kind: 'user', label: $('#us-name').value.trim(), calendars: ids}); toast('User invite created. Copy the link and send it.'); renderUsers(); }
+    if (ids.length > CLIENT_CAP) { toast('A user can work on up to ' + CLIENT_CAP + ' client calendars.'); return; }
+    try { await api.rpc('create_invite', {kind: 'user', label: $('#us-name').value.trim(), calendars: ids}); await refreshAccess(); toast('User invite created. Copy the link and send it.'); renderUsers(); }
     catch (err) { toast(errMsg(err)); }
   });
 }
@@ -367,7 +423,27 @@ function editUser(id) {
   $('#euForm').addEventListener('submit', async e => {
     e.preventDefault();
     const ids = Array.from(document.querySelectorAll('input[name=ec]:checked')).map(x => x.value);
+    if (ids.length > CLIENT_CAP) { toast('A user can work on up to ' + CLIENT_CAP + ' client calendars.'); return; }
     try { await api.rpc('set_user_calendars', {uid: id, cals: ids}); closeModal(); toast('Calendars updated.'); renderUsers(); } catch (err) { toast(errMsg(err)); }
+  });
+}
+const FEATS = [['planner', 'Planner'], ['focus', 'Focus timer'], ['sops', 'SOP library'], ['community', 'Community']];
+function editFeatures(id) {
+  const u = S.team.users.find(x => x.id === id); if (!u) return;
+  modal('<form id="ufForm"><h2>' + esc(u.name) + '’s features</h2><p class="hint">Choose which tools ' + esc(u.name) + ' gets. Turning one off hides it for them right away; their saved items are kept and come back if you turn it on again.</p>'
+    + FEATS.map(([k, l]) => '<label class="switch go"><input type="checkbox" name="uf" value="' + k + '"' + (!u.features || u.features[k] !== false ? ' checked' : '') + '><span class="track"></span><span><b>' + l + '</b></span></label>').join('')
+    + '<div class="row-end"><button type="button" class="btn" data-mclose>Cancel</button><button class="btn primary" type="submit">Save features</button></div></form>');
+  $('#ufForm').addEventListener('submit', async e => {
+    e.preventDefault(); const f = {}; document.querySelectorAll('input[name=uf]').forEach(x => { f[x.value] = x.checked; });
+    try { await api.rpc('set_user_features', {uid: id, feats: f}); closeModal(); toast('Features updated.'); renderUsers(); } catch (err) { toast(errMsg(err)); }
+  });
+}
+function editLimit(id, name, max) {
+  modal('<form id="alForm"><h2>' + esc(name) + '’s user limit</h2><p class="hint">How many users ' + esc(name) + ' can add, counting open invites.</p><div class="field"><label for="al-n">Maximum users</label><input id="al-n" type="number" min="0" max="1000" required value="' + esc(max) + '"></div>'
+    + '<div class="row-end"><button type="button" class="btn" data-mclose>Cancel</button><button class="btn primary" type="submit">Save limit</button></div></form>');
+  $('#alForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    try { await api.rpc('set_admin_limit', {uid: id, n: Math.round(Number($('#al-n').value))}); closeModal(); toast('Limit saved.'); renderAdmins(); } catch (err) { toast(errMsg(err)); }
   });
 }
 function confirmBox(title, text, btn, fn) {
@@ -631,7 +707,7 @@ function exportCSV() {
 
 // ---------- calendar settings (admins)
 function renderSettings() {
-  if (!isAdminUp()) { denied(); return; }
+  if (!canEditWs()) { denied(); return; }
   const w = S.ws, t = themes();
   shell('wset', 'Calendar settings', w.name, '',
     '<div class="cols"><div class="col"><form class="card" id="setForm"><h2>Client details</h2>'
@@ -646,8 +722,8 @@ function renderSettings() {
     + '<div class="row-end"><button class="btn primary" type="submit">Save settings</button></div></form></div>'
     + '<div class="col"><div class="card"><h2>People with access <span class="cnt">' + S.members.length + '</span></h2><div class="ppl">'
     + S.members.map(m => personRow({name: m.display_name || 'Unnamed', is_me: m.user_id === S.user.id}, ({owner: 'Created this calendar', admin: 'User · can edit', reviewer: 'Client · can approve', viewer: 'Can view'})[m.role] || m.role,
-        m.role !== 'owner' && m.user_id !== S.user.id ? '<button class="btn sm danger" data-rm-member="' + esc(m.user_id) + '" data-name="' + esc(m.display_name || 'this person') + '">Remove</button>' : '')).join('')
-    + '</div><p class="hint">Users are given calendars on the <a href="#/users">Users</a> page. Clients join through the client link.</p><div class="row-end"><button class="btn" data-share>' + ico('link') + 'Client link</button></div></div>'
+        m.user_id !== S.user.id && (isAdminUp() ? m.role !== 'owner' : (m.role === 'reviewer' || m.role === 'viewer')) ? '<button class="btn sm danger" data-rm-member="' + esc(m.user_id) + '" data-name="' + esc(m.display_name || 'this person') + '">Remove</button>' : '')).join('')
+    + '</div><p class="hint">' + (isAdminUp() ? 'Users are given calendars on the <a href="#/users">Users</a> page. ' : '') + 'Clients join through the client link.</p><div class="row-end"><button class="btn" data-share>' + ico('link') + 'Client link</button></div></div>'
     + '<div class="card"><h2>Delete calendar</h2><p class="hint">Deletes every post, comment and approval in this calendar. This can’t be undone.</p><div class="row-end"><button class="btn danger" id="delCal">Delete this calendar</button></div></div></div></div>');
   $('#setForm').addEventListener('submit', async e => {
     e.preventDefault();
@@ -675,7 +751,7 @@ function renderSettings() {
       try {
         const gone = await api.q(sb.from('workspaces').delete().eq('id', w.id).select('id'));
         if (!gone.length) throw new Error('permission');
-        closeModal(); S.ws = null; toast('Calendar deleted.'); location.hash = '#/';
+        closeModal(); S.ws = null; if (S.clients) S.clients--; toast('Calendar deleted.'); location.hash = '#/';
       } catch (err) { toast(errMsg(err)); }
     });
   });
@@ -757,6 +833,8 @@ async function loadFocusStats() {
 
 function renderFocus() {
   if (!userOnly()) { denied(); return; }
+  if (!has('focus')) { shell('focus', 'Focus timer', '', '', featureOff('Focus timer')); return; }
+  if (S.preview) { shell('focus', 'Focus timer', '', '', previewNote('Focus timer')); return; }
   const tab = (m, l) => '<button data-pomo-mode="' + m + '" aria-pressed="' + (P.mode === m) + '">' + l + '</button>';
   const pose = pomoPose();
   shell('focus', 'Focus timer', 'Work in focused sprints with short breaks in between', '',
@@ -803,6 +881,8 @@ function planItem(i, compact) {
 }
 async function renderPlanner() {
   if (!userOnly()) { denied(); return; }
+  if (!has('planner')) { shell('planner', 'Planner', '', '', featureOff('Planner')); return; }
+  if (S.preview) { shell('planner', 'Planner', '', '', previewNote('Planner')); return; }
   if (!PL.loaded) { shell('planner', 'Planner', '', '', '<p class="hint">Loading…</p>'); await loadPlanner(); if (location.hash !== '#/planner') return; }
   const [y, m] = PL.month.split('-').map(Number), first = new Date(y, m - 1, 1), off = (first.getDay() + 6) % 7, weeks = Math.ceil((off + new Date(y, m, 0).getDate()) / 7), today = ymd(new Date());
   let cells = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(d => '<div class="dow">' + d + '</div>').join('');
@@ -865,6 +945,8 @@ function linkRow(l, showFolder) {
 }
 async function renderSops() {
   if (!userOnly()) { denied(); return; }
+  if (!has('sops')) { shell('sops', 'SOP library', '', '', featureOff('SOP library')); return; }
+  if (S.preview) { shell('sops', 'SOP library', '', '', previewNote('SOP library')); return; }
   if (!SOP.loaded) { shell('sops', 'SOP library', '', '', '<p class="hint">Loading…</p>'); await loadSops(); if (location.hash !== '#/sops') return; }
   const q = SOP.q.trim().toLowerCase(), f = SOP.folders.find(x => x.id === SOP.sel);
   const hits = q ? SOP.links.filter(l => (l.name + ' ' + l.url).toLowerCase().includes(q)) : [];
@@ -924,27 +1006,30 @@ function linkForm(l) {
 // ---------------------------------------------------------------- user dashboard
 async function renderUserHome() {
   shell('home', 'Dashboard', '', '', '<p class="hint">Loading…</p>');
-  await Promise.all([PL.loaded ? null : loadPlanner(), SOP.loaded ? null : loadSops(), loadStats(), F.loaded ? null : loadFocusStats()]);
+  const own = !S.preview, P1 = own && has('planner'), F1 = own && has('focus'), S1 = own && has('sops');
+  await Promise.all([P1 && !PL.loaded ? loadPlanner() : null, S1 && !SOP.loaded ? loadSops() : null, loadStats(), F1 && !F.loaded ? loadFocusStats() : null]);
   if (!(location.hash === '#/' || location.hash === '')) return;
-  const today = ymd(new Date()), plans = itemsOn(today), open = plans.filter(i => !i.done).length, h = new Date().getHours();
+  const today = ymd(new Date()), plans = P1 ? itemsOn(today) : [], open = plans.filter(i => !i.done).length, h = new Date().getHours();
+  const who = S.as ? S.as.name : S.name;
   const hi = h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
-  const face = F.today >= P.goal ? 'proud' : plans.length && !open ? 'cheer' : F.today ? 'excited' : 'happy';
-  const line = F.today >= P.goal ? 'You hit your focus goal today. Proud of you!' : plans.length ? (open ? open + ' thing' + (open === 1 ? '' : 's') + ' on your plate today. One at a time.' : 'Everything on today’s plan is done.') : 'Nothing planned yet. Add a few things for today.';
+  const face = F1 && F.today >= P.goal ? 'proud' : plans.length && !open ? 'cheer' : F1 && F.today ? 'excited' : 'happy';
+  const line = !own ? 'This is the dashboard ' + who + ' sees. Their private planner, timer and SOPs aren’t shown.' : F1 && F.today >= P.goal ? 'You hit your focus goal today. Proud of you!' : plans.length ? (open ? open + ' thing' + (open === 1 ? '' : 's') + ' on your plate today. One at a time.' : 'Everything on today’s plan is done.') : P1 ? 'Nothing planned yet. Add a few things for today.' : 'Here’s what’s happening with your clients.';
   const cals = S.stats || [];
   const pend = cals.reduce((a, c) => a + (c.posts - c.approved), 0);
+  const priv = t => '<p class="hint">' + esc(who) + '’s ' + t + ' is private.</p>';
   shell('home', 'Dashboard', nice(today, {weekday: 'long', month: 'long', day: 'numeric'}), '',
-    '<section class="hero">' + capy(face, 'heroimg') + '<div><h2>' + hi + ', ' + esc(S.name) + '</h2><p>' + esc(line) + '</p><div class="row-wrap"><a class="btn primary" href="#/focus">Start focusing</a><a class="btn" href="#/planner">Open planner</a></div></div></section>'
+    '<section class="hero">' + capy(face, 'heroimg') + '<div><h2>' + hi + ', ' + esc(who) + '</h2><p>' + esc(line) + '</p><div class="row-wrap">' + (has('focus') ? '<a class="btn primary" href="#/focus">Start focusing</a>' : '') + (has('planner') ? '<a class="btn" href="#/planner">Open planner</a>' : '') + (has('community') ? '<a class="btn" href="#/community">Community</a>' : '') + '</div></div></section>'
     + '<div class="homegrid">'
-    + '<section class="card"><div class="ch"><h2>Today’s plan</h2><a href="#/planner" class="linkbtn">Planner</a></div><div class="plist">' + (plans.length ? plans.map(i => planItem(i, true)).join('') : '<p class="hint">No plans for today.</p>') + '</div>'
-    + '<form id="hqAdd" class="qadd"><input id="hq-t" maxlength="160" placeholder="Add something for today" aria-label="Add a plan for today"><button class="btn primary" type="submit">Add</button></form></section>'
-    + '<section class="card focusmini"><div class="ch"><h2>Focus timer</h2><a href="#/focus" class="linkbtn">Open</a></div><div class="fm">' + '<img class="capy fmimg" data-pomo-pose data-pose="' + pomoPose() + '" src="capy/' + pomoPose() + '.webp" alt=""><div><div class="tmid" data-pomo-time>' + mmss(pomoLeft()) + '</div><div class="hint" data-pomo-msg>' + CAPY_MSG[pomoPose()] + '</div></div></div>'
-    + '<div class="row-wrap"><button class="btn primary" data-pomo-go>Start</button><button class="btn" data-pomo-reset>Reset</button><span class="hint">Today: <b id="homeFocusN">' + F.today + ' of ' + P.goal + '</b></span></div></section>'
-    + '<section class="card"><div class="ch"><h2>SOP shortcuts</h2><a href="#/sops" class="linkbtn">Library</a></div>' + (SOP.folders.length ? '<div class="qfolders">' + SOP.folders.slice(0, 6).map(f => '<div class="qf c-' + esc(f.color) + '"><span class="fic"></span><a href="#/sops" data-sop-goto="' + esc(f.id) + '">' + esc(f.name) + '</a>' + openBtn(f.link_url, 'Open', 'sm') + '</div>').join('') + '</div>' : '<p class="hint">Save your SOP links in folders so they’re one click away. <a href="#/sops">Set up your library</a></p>') + '</section>'
-    + '<section class="card"><div class="ch"><h2>Content planner</h2><a href="#/calendars" class="linkbtn">All calendars</a></div><p class="hint">' + cals.length + ' client calendar' + (cals.length === 1 ? '' : 's') + ' · ' + pend + ' post' + (pend === 1 ? '' : 's') + ' waiting on clients</p>'
+    + (has('planner') ? '<section class="card"><div class="ch"><h2>Today’s plan</h2><a href="#/planner" class="linkbtn">Planner</a></div>' + (own ? '<div class="plist">' + (plans.length ? plans.map(i => planItem(i, true)).join('') : '<p class="hint">No plans for today.</p>') + '</div>'
+      + '<form id="hqAdd" class="qadd"><input id="hq-t" maxlength="160" placeholder="Add something for today" aria-label="Add a plan for today"><button class="btn primary" type="submit">Add</button></form>' : priv('planner')) + '</section>' : '')
+    + (has('focus') ? '<section class="card focusmini"><div class="ch"><h2>Focus timer</h2><a href="#/focus" class="linkbtn">Open</a></div>' + (own ? '<div class="fm">' + '<img class="capy fmimg" data-pomo-pose data-pose="' + pomoPose() + '" src="capy/' + pomoPose() + '.webp" alt=""><div><div class="tmid" data-pomo-time>' + mmss(pomoLeft()) + '</div><div class="hint" data-pomo-msg>' + CAPY_MSG[pomoPose()] + '</div></div></div>'
+      + '<div class="row-wrap"><button class="btn primary" data-pomo-go>Start</button><button class="btn" data-pomo-reset>Reset</button><span class="hint">Today: <b id="homeFocusN">' + F.today + ' of ' + P.goal + '</b></span></div>' : priv('focus history')) + '</section>' : '')
+    + (has('sops') ? '<section class="card"><div class="ch"><h2>SOP shortcuts</h2><a href="#/sops" class="linkbtn">Library</a></div>' + (!own ? priv('SOP library') : SOP.folders.length ? '<div class="qfolders">' + SOP.folders.slice(0, 6).map(f => '<div class="qf c-' + esc(f.color) + '"><span class="fic"></span><a href="#/sops" data-sop-goto="' + esc(f.id) + '">' + esc(f.name) + '</a>' + openBtn(f.link_url, 'Open', 'sm') + '</div>').join('') + '</div>' : '<p class="hint">Save your SOP links in folders so they’re one click away. <a href="#/sops">Set up your library</a></p>') + '</section>' : '')
+    + '<section class="card"><div class="ch"><h2>Content planner</h2><a href="#/calendars" class="linkbtn">All calendars</a></div><p class="hint">' + cals.length + ' of ' + CLIENT_CAP + ' client calendars · ' + pend + ' post' + (pend === 1 ? '' : 's') + ' waiting on clients</p>'
     + (cals.length ? '<div class="qcals">' + cals.slice(0, 5).map(c => '<a class="qc" href="#/c/' + esc(c.id) + '">' + logoHTML(c) + '<span><b>' + esc(c.name) + '</b><span class="hint">' + c.approved + ' of ' + c.posts + ' approved</span></span></a>').join('') + '</div>' : '') + '</section>'
     + '</div>');
   pomoPaint();
-  $('#hqAdd').addEventListener('submit', async e => {
+  if ($('#hqAdd')) $('#hqAdd').addEventListener('submit', async e => {
     e.preventDefault(); const t = $('#hq-t').value.trim(); if (!t) return;
     try { const r = await api.q(sb.from('planner_items').insert({date: today, title: t}).select().single()); PL.items.push(r); renderUserHome(); } catch (err) { toast(errMsg(err)); }
   });
@@ -970,6 +1055,7 @@ function route() {
   if (h === '#/users') return renderUsers();
   if (h === '#/announcements') return renderAnnouncements();
   if (h === '#/calendars') return renderHome('cals');
+  for (const [re, fn] of EXT.routes) { const m = h.match(re); if (m) return fn(m); }
   if (h === '#/planner') return renderPlanner();
   if (h === '#/focus') return renderFocus();
   if (h === '#/sops') return renderSops();
@@ -1006,7 +1092,10 @@ document.addEventListener('click', e => {
   else if (d.rmMember) confirmBox('Remove ' + d.name + ' from this calendar?', 'They won’t be able to open it anymore.', 'Remove', async () => { await api.q(sb.from('members').delete().eq('workspace_id', S.ws.id).eq('user_id', d.rmMember)); await loadWsData(); renderSettings(); });
   else if (d.dismiss) { const x = dismissed(); x.push(d.dismiss); store('cc-dismissed', JSON.stringify(x.slice(-300))); renderTicker(); refreshSideBadges(); }
   else if (d.annDel) confirmBox('Delete this announcement?', 'It disappears for everyone.', 'Delete', async () => { await api.q(sb.from('announcements').delete().eq('id', d.annDel)); await loadAnns(); });
-  else if ('viewasOff' in d) { store('cc-viewas', null); applyViewAs(); route(); }
+  else if ('viewasOff' in d) { endViewAs(); toast('Back to your own view.'); location.hash = '#/'; route(); }
+  else if (d.viewasPerson) viewAsPerson(d.viewasPerson);
+  else if (d.features) editFeatures(d.features);
+  else if (d.limit) editLimit(d.limit, d.name, d.max);
   else if ('rename' in d) { store('cc-name', null); S.name = ''; renderName(); }
   else if (d.view) { location.hash = '#/c/' + S.ws.id + (d.view === 'list' ? '/list' : ''); }
   else if (d.month) { const [y, mo] = S.month.split('-').map(Number); S.month = ymd(new Date(y, mo - 1 + Number(d.month), 1)).slice(0, 7); renderMain(); }
@@ -1029,7 +1118,13 @@ document.addEventListener('click', e => {
   const g = e.target.closest && e.target.closest('a[data-sop-goto]'); if (g) { SOP.sel = g.dataset.sopGoto; SOP.q = ''; }
 });
 document.addEventListener('change', e => {
-  if (e.target.id === 'viewAs') { store('cc-viewas', e.target.value || null); applyViewAs(); toast(e.target.value ? 'Now viewing as ' + ROLE_LABEL[e.target.value] + '.' : 'Back to super admin.'); route(); }
+  if (e.target.id === 'viewAs') {
+    const v = e.target.value;
+    if (v === 'pick') { e.target.value = S.as ? 'person' : (read('cc-viewas') || ''); openPersonPicker(); return; }
+    if (v === 'person') return;
+    endViewAs(); if (S.realRole === 'superadmin' && (v === 'admin' || v === 'user')) { store('cc-viewas', v); applyViewAs(); }
+    toast(v ? 'Now viewing as any ' + ROLE_LABEL[v].toLowerCase() + '.' : 'Back to your own view.'); location.hash = '#/'; route();
+  }
   else if (e.target.dataset.plDone) togglePlan(e.target.dataset.plDone, e.target.checked);
   else if (e.target.dataset.annActive) { const on = e.target.checked; api.q(sb.from('announcements').update({active: on}).eq('id', e.target.dataset.annActive)).then(loadAnns, err => { toast(errMsg(err)); loadAnns(); }); }
 });
@@ -1040,5 +1135,11 @@ document.addEventListener('keydown', e => {
 });
 document.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's' && S.open) { e.preventDefault(); savePost(); } });
 
-boot();
+// ---------------------------------------------------------------- extension points (community.js)
+const EXT = {routes: []};
+window.CapyHQ = {
+  S, api, get sb() { return sb; }, $, esc, ico, IC, capy, shell, modal, closeModal, confirmBox, toast, errMsg, denied, nice, fmtWhen, ago, uuid,
+  safeURL, hostOf, initials, has, isTeam, isAdminUp, userOnly, featureOff, previewNote, refreshAccess, route, routes: EXT.routes, CFG
+};
+window.addEventListener('DOMContentLoaded', boot);
 })();
