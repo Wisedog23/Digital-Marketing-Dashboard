@@ -467,6 +467,9 @@ async function loadFreelancers() {
 }
 const myFreelancer = () => FL.list.find(f => f.user_id === S.user.id) || null;
 const canModerateFl = f => !S.preview && isAdminUp() && f.user_id !== S.user.id;
+// Accept links typed without https:// and add it for them.
+const normURL = v => { v = String(v || '').trim(); if (!v) return ''; if (!/^https?:\/\//i.test(v)) v = 'https://' + v.replace(/^\/+/, ''); return v; };
+const PIC_HINT = 'Square picture, at least 400 × 400 px (best 800 × 800 px). JPG, PNG or WebP, up to 8 MB. Keep your face or logo in the middle.';
 const ranked = () => FL.list.filter(f => f.status === 'active').sort((a, b) => b.stars - a.stars || (a.created_at < b.created_at ? -1 : 1));
 const starBtn = f => {
   const own = f.user_id === S.user.id, on = FL.mine.has(f.id), full = f.stars >= 1000 && !on;
@@ -477,9 +480,9 @@ function flCard(f, rank) {
   const sk = f.skills.slice(0, 2), more = f.skills.length - sk.length;
   return '<article class="flcard' + (rank <= 3 ? ' top' + rank : '') + '">'
     + '<span class="rank" aria-label="Rank ' + rank + '">#' + rank + '</span>'
-    + '<button class="flmain" data-fl-open="' + esc(f.id) + '">' + pic(f.avatar_path, 'flav', f.name)
+    + '<button class="flmain" data-fl-open="' + esc(f.id) + '">' + pic(f.avatar_path, 'flpic', f.name)
     + '<span class="flt"><b>' + esc(f.name) + '</b><span class="hint one">' + esc(f.headline || 'Freelancer') + '</span>' + (f.location ? '<span class="loc one">' + ico('pin') + esc(f.location) + '</span>' : '') + '</span></button>'
-    + '<div class="flfoot"><span class="skills">' + sk.map(x => '<span class="skill">' + esc(x) + '</span>').join('') + (more > 0 ? '<span class="skill more">+' + more + '</span>' : '') + '</span>' + starBtn(f) + '</div></article>';
+    + '<div class="flfoot"><span class="skills">' + sk.map(x => '<span class="skill">' + esc(x) + '</span>').join('') + (more > 0 ? '<span class="skill more">+' + more + '</span>' : '') + '</span>' + (canModerateFl(f) ? '<button class="iconbtn sm danger" data-fl-del="' + esc(f.id) + '" data-name="' + esc(f.name) + '" title="Remove this freelancer" aria-label="Remove ' + esc(f.name) + '">×</button>' : '') + starBtn(f) + '</div></article>';
 }
 function bizMini(b) {
   const badge = isFeat('business', b.id) && !(isAdminUp() && !S.preview);
@@ -492,13 +495,12 @@ function openFl(id) {
   const f = FL.list.find(x => x.id === id); if (!f) { toast('That profile isn’t available.'); return; }
   const copy = v => '<button class="btn sm" data-copytext="' + esc(v) + '">' + ico('copy') + 'Copy</button>';
   const own = f.user_id === S.user.id;
-  modal('<div class="bmodal"><div class="flhead">' + pic(f.avatar_path, 'flav xl', f.name) + '<div class="grow"><h2>' + esc(f.name) + '</h2><span class="hint">' + esc(f.headline || 'Freelancer') + '</span>' + (f.location ? '<p class="loc">' + ico('pin') + esc(f.location) + '</p>' : '') + '</div>' + starBtn(f) + '</div>'
+  modal('<div class="bmodal"><div class="flhead">' + (media(f.avatar_path) ? '<button class="flzoom" data-zoom="' + esc(media(f.avatar_path)) + '" aria-label="View picture">' + pic(f.avatar_path, 'flpic xl', f.name) + '</button>' : pic(f.avatar_path, 'flpic xl', f.name)) + '<div class="grow"><h2>' + esc(f.name) + '</h2><span class="hint">' + esc(f.headline || 'Freelancer') + '</span>' + (f.location ? '<p class="loc">' + ico('pin') + esc(f.location) + '</p>' : '') + '</div>' + starBtn(f) + '</div>'
     + (f.status === 'hidden' ? '<span class="pill warn">Hidden from The Circle</span>' : '')
     + (f.skills.length ? '<div class="skills wrap">' + f.skills.map(x => '<span class="skill">' + esc(x) + '</span>').join('') + '</div>' : '')
     + (f.bio ? '<p class="pdesc">' + esc(f.bio) + '</p>' : '')
     + '<div class="contact">' + (f.email ? '<div class="crow2">' + ico('mail') + '<span class="grow">' + esc(f.email) + '</span>' + copy(f.email) + '</div>' : '') + (f.phone ? '<div class="crow2">' + ico('phone') + '<span class="grow">' + esc(f.phone) + '</span>' + copy(f.phone) + '</div>' : '') + '</div>'
-    + '<div class="row-wrap">' + (safeURL(f.portfolio_url) ? '<a class="btn" href="' + esc(safeURL(f.portfolio_url)) + '" target="_blank" rel="noopener noreferrer nofollow">' + ico('ext') + 'View portfolio</a>' : '') + (safeURL(f.website_url) ? '<a class="btn" href="' + esc(safeURL(f.website_url)) + '" target="_blank" rel="noopener noreferrer nofollow">' + ico('ext') + 'Visit website</a>' : '') + '</div>'
-    + (f.photos.length ? '<h3>Work samples</h3><div class="pimgs n' + Math.min(f.photos.length, 4) + '">' + f.photos.map(src => '<button class="pimg" data-zoom="' + esc(media(src)) + '"><img src="' + esc(media(src)) + '" alt="" loading="lazy"></button>').join('') + '</div>' : '')
+    + '<div class="row-wrap">' + (safeURL(f.portfolio_url) ? '<a class="btn" href="' + esc(safeURL(f.portfolio_url)) + '" target="_blank" rel="noopener noreferrer nofollow">' + ico('ext') + 'View portfolio</a>' : '') + (safeURL(f.website_url) ? '<a class="btn" href="' + esc(safeURL(f.website_url)) + '" target="_blank" rel="noopener noreferrer nofollow">' + ico('ext') + 'Visit website</a>' : '') + (safeURL(f.facebook_url) ? '<a class="btn" href="' + esc(safeURL(f.facebook_url)) + '" target="_blank" rel="noopener noreferrer nofollow">' + ico('ext') + 'Visit Facebook</a>' : '') + '</div>'
     + '<p class="hint">Reach out to freelancers directly. Nothing is booked or paid through this app.</p>'
     + '<div class="row-end">' + (own ? '<button class="btn" data-fl-edit>Edit my profile</button>' : '')
     + (canModerateFl(f) ? '<button class="btn" data-fl-hide="' + esc(f.id) + '">' + (f.status === 'active' ? 'Hide' : 'Show') + '</button><button class="btn danger" data-fl-del="' + esc(f.id) + '" data-name="' + esc(f.name) + '">Remove</button>' : '')
@@ -507,40 +509,40 @@ function openFl(id) {
 }
 function flEditor() {
   const ex = myFreelancer();
-  const d = ex ? JSON.parse(JSON.stringify(ex)) : {name: S.name || '', headline: '', skills: [], bio: '', location: '', email: '', phone: '', website_url: '', portfolio_url: '', avatar_path: '', photos: []};
+  const d = ex ? JSON.parse(JSON.stringify(ex)) : {name: S.name || '', headline: '', skills: [], bio: '', location: '', email: '', phone: '', website_url: '', portfolio_url: '', facebook_url: '', avatar_path: '', photos: []};
+  if (!d.facebook_url) d.facebook_url = '';
+  if (!d.avatar_path && d.photos && d.photos[0]) d.avatar_path = d.photos[0];
   let skillsText = d.skills.join(', ');
   const fld = (k, l, o) => '<div class="field"><label for="fl-' + k + '">' + l + (o && o.opt ? ' <span>Optional</span>' : '') + '</label>' + (o && o.area ? '<textarea id="fl-' + k + '" rows="3" maxlength="' + o.max + '">' + esc(d[k]) + '</textarea>' : '<input id="fl-' + k + '" maxlength="' + ((o && o.max) || 120) + '"' + (o && o.type ? ' type="' + o.type + '"' : '') + (o && o.ph ? ' placeholder="' + o.ph + '"' : '') + (o && o.req ? ' required' : '') + ' value="' + esc(d[k]) + '">') + '</div>';
   const draw = () => {
     modal('<form id="flForm"><h2>' + (ex ? 'Edit freelancer profile' : 'Register as a freelancer') + '</h2><p class="hint">Your profile is listed in The Circle for everyone in the community. Others can give you a star; the most-starred freelancers are listed first.</p>'
-      + '<div class="row-wrap">' + pic(d.avatar_path, 'flav xl', d.name) + '<label class="btn sm" for="fl-av">Upload photo</label><input id="fl-av" type="file" accept="' + IMG_OK.join(',') + '" hidden>' + (d.avatar_path ? '<button type="button" class="btn sm danger" data-fl-noav>Remove</button>' : '') + '</div>'
+      + '<div class="field"><span class="flabel">Profile picture <span>1 picture · shown on your card</span></span><div class="flup">' + pic(d.avatar_path, 'flpic xl', d.name) + '<div><p class="hint">' + PIC_HINT + '</p><div class="row-wrap"><label class="btn sm" for="fl-av">' + (d.avatar_path ? 'Change picture' : 'Upload picture') + '</label><input id="fl-av" type="file" accept="' + IMG_OK.join(',') + '" hidden>' + (d.avatar_path ? '<button type="button" class="btn sm danger" data-fl-noav>Remove</button>' : '') + '</div></div></div></div>'
       + '<div class="grid2">' + fld('name', 'Name', {req: true, max: 80}) + fld('headline', 'What you do', {max: 90, ph: 'e.g. Social media manager & Canva designer'}) + '</div>'
       + '<div class="field"><label for="fl-skills">Skills <span>Separate with commas, up to 15</span></label><input id="fl-skills" maxlength="600" placeholder="Copywriting, Canva, Reels editing" value="' + esc(skillsText) + '"></div>'
       + fld('bio', 'About you', {area: true, max: 800, opt: true})
       + '<div class="grid2">' + fld('email', 'Email', {type: 'email', max: 120, opt: true}) + fld('phone', 'Contact number', {max: 60, opt: true}) + '</div>'
-      + '<div class="grid2">' + fld('portfolio_url', 'Portfolio link', {type: 'url', max: 500, opt: true, ph: 'https://'}) + fld('website_url', 'Website', {type: 'url', max: 500, opt: true, ph: 'https://'}) + '</div>'
-      + fld('location', 'Location', {max: 120, opt: true})
-      + '<div class="field"><span class="flabel">Pictures of your work <span>' + d.photos.length + ' of 6</span></span><div class="thumbs">' + d.photos.map((src, i) => '<span class="th"><img src="' + esc(media(src)) + '" alt=""><button type="button" class="rm" data-fl-rmimg="' + i + '" aria-label="Remove picture">×</button></span>').join('') + (d.photos.length < 6 ? '<label class="th add" for="fl-photos">+<input id="fl-photos" type="file" accept="' + IMG_OK.join(',') + '" multiple hidden></label>' : '') + '</div></div>'
+      + '<div class="grid2">' + fld('portfolio_url', 'Portfolio link', {max: 500, opt: true, ph: 'behance.net/yourname'}) + fld('website_url', 'Website', {max: 500, opt: true, ph: 'yourname.com'}) + '</div>'
+      + '<div class="grid2">' + fld('facebook_url', 'Facebook page or profile', {max: 500, opt: true, ph: 'facebook.com/yourname'}) + fld('location', 'Location', {max: 120, opt: true}) + '</div>'
+      + '<p class="hint">Links work with or without https://</p>'
       + '<div class="row-end">' + (ex ? '<button type="button" class="btn danger" data-fl-del="' + esc(ex.id) + '" data-name="your profile">Delete profile</button><span style="flex:1"></span>' : '') + '<button type="button" class="btn" data-mclose>Cancel</button><button class="btn primary" type="submit">' + (ex ? 'Save profile' : 'Register') + '</button></div></form>');
     wideModal();
     const f = $('#flForm');
-    const sync = () => { ['name', 'headline', 'bio', 'email', 'phone', 'portfolio_url', 'website_url', 'location'].forEach(k => { const el = $('#fl-' + k); if (el) d[k] = el.value; }); skillsText = $('#fl-skills').value; };
+    const sync = () => { ['name', 'headline', 'bio', 'email', 'phone', 'portfolio_url', 'website_url', 'facebook_url', 'location'].forEach(k => { const el = $('#fl-' + k); if (el) d[k] = el.value; }); skillsText = $('#fl-skills').value; };
     f.addEventListener('input', sync);
     f.addEventListener('change', async e => {
       sync(); const files = Array.from(e.target.files || []);
       try {
         if (e.target.id === 'fl-av' && files[0]) { d.avatar_path = await uploadImg(files[0], 'freelancer'); draw(); }
-        if (e.target.id === 'fl-photos') { for (const file of files.slice(0, 6 - d.photos.length)) d.photos.push(await uploadImg(file, 'work')); draw(); }
       } catch (err) { toast(err.message || errMsg(err)); }
     });
     f.addEventListener('click', e => { const t = e.target.closest('button'); if (!t) return; sync();
-      if (t.dataset.flRmimg !== undefined) { d.photos.splice(Number(t.dataset.flRmimg), 1); draw(); }
-      else if ('flNoav' in t.dataset) { d.avatar_path = ''; draw(); } });
+      if ('flNoav' in t.dataset) { d.avatar_path = ''; draw(); } });
     f.addEventListener('submit', async e => {
       e.preventDefault(); sync();
-      for (const k of ['portfolio_url', 'website_url']) if (d[k].trim() && !safeURL(d[k])) { toast('Links must start with https:// or http://'); return; }
+      for (const k of ['portfolio_url', 'website_url', 'facebook_url']) { d[k] = normURL(d[k]); if (d[k] && (!safeURL(d[k]) || /\s/.test(d[k]))) { toast('One of your links doesn’t look right. Check it and try again.'); return; } }
       const skills = Array.from(new Set(skillsText.split(',').map(x => x.trim().slice(0, 40)).filter(Boolean)));
       if (skills.length > 15) { toast('Add up to 15 skills.'); return; }
-      const row = {name: d.name.trim(), headline: d.headline.trim(), skills, bio: d.bio.trim(), email: d.email.trim(), phone: d.phone.trim(), portfolio_url: d.portfolio_url.trim(), website_url: d.website_url.trim(), location: d.location.trim(), avatar_path: d.avatar_path, photos: d.photos};
+      const row = {name: d.name.trim(), headline: d.headline.trim(), skills, bio: d.bio.trim(), email: d.email.trim(), phone: d.phone.trim(), portfolio_url: d.portfolio_url, website_url: d.website_url, facebook_url: d.facebook_url, location: d.location.trim(), avatar_path: d.avatar_path, photos: []};
       try {
         if (ex) await api.q(sb().from('freelancers').update(row).eq('id', ex.id)); else await api.q(sb().from('freelancers').insert(row));
         closeModal(); toast(ex ? 'Profile saved.' : 'You’re listed in The Circle.'); await loadFreelancers(); paintCircle();

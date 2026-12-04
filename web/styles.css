@@ -597,3 +597,10 @@ details.card summary{cursor:pointer;font-weight:600}
 .flhead .loc{display:flex;align-items:center;gap:4px;margin:4px 0 0;color:var(--muted);font-size:13px}
 .flhead .loc .ic{width:14px;height:14px}
 @media (max-width:560px){.flgrid{grid-template-columns:minmax(0,1fr)}.csub{width:100%}.csub a{flex:1;justify-content:center;padding:9px 8px;font-size:13px}}
+.flpic{width:64px;height:64px;border-radius:14px;object-fit:cover;flex:none;background:var(--surface-2);display:inline-flex;align-items:center;justify-content:center;font-weight:700;font-size:18px;color:var(--accent);border:1px solid var(--line)}
+.flpic.xl{width:112px;height:112px;border-radius:20px;font-size:30px}
+.flzoom{border:0;padding:0;background:none;cursor:zoom-in;border-radius:20px;flex:none}
+.flup{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.flup>div{flex:1;min-width:200px;display:flex;flex-direction:column;gap:8px}
+.flup .hint{margin:0}
+.flfoot .iconbtn.danger{flex:none;width:32px;height:32px;border-radius:50%;color:var(--bad);font-size:18px;line-height:1}
