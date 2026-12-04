@@ -7,7 +7,7 @@ const CFG = window.CC_CONFIG || {};
 const APP = CFG.appName || 'Content Calendar';
 const FORMATS = ['Carousel', 'Single post', 'Reel'];
 const STATUSES = ['Idea', 'Draft', 'Ready', 'Scheduled', 'Posted'];
-const THEME_KEYS = ['dream', 'worry', 'skeptic', 'life'];
+const THEME_KEYS = ['dream', 'worry', 'skeptic', 'life', 'five'];
 const ROLE_LABEL = {superadmin: 'Super admin', admin: 'Admin', user: 'User', client: 'Client', none: 'Guest'};
 const IMG_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
 
@@ -858,7 +858,7 @@ function renderSettings() {
     + '<div class="field"><label for="s-cta">Default call to action</label><input id="s-cta" value="' + esc(w.default_cta) + '"></div>'
     + '<div class="field"><label for="s-tags">Default hashtags</label><input id="s-tags" value="' + esc(w.default_hashtags) + '"></div>'
     + '<div class="grid2"><div class="field"><label for="s-tz">Time zone</label><input id="s-tz" value="' + esc(w.time_zone) + '"></div><div class="field"><label for="s-time">Default post time</label><input id="s-time" type="time" value="' + esc(w.default_post_time) + '"></div></div>'
-    + '<div class="field"><span class="flabel">Content themes</span><div class="grid2">' + THEME_KEYS.map((k, i) => '<input class="t-' + k + '" data-theme-i="' + i + '" maxlength="40" value="' + esc((t[i] || [''])[0]) + '" aria-label="Theme ' + (i + 1) + '" style="border-left:5px solid var(--c)">').join('') + '</div></div>'
+    + '<div class="field"><span class="flabel">Content themes</span><div class="grid2">' + THEME_KEYS.map((k, i) => '<input class="t-' + k + '" data-theme-i="' + i + '" maxlength="40" value="' + esc((t[i] || [''])[0]) + '"' + (i === 4 ? ' placeholder="Theme 5 (optional)"' : '') + ' aria-label="Theme ' + (i + 1) + '" style="border-left:5px solid var(--c)">').join('') + '</div></div>'
     + '<div class="row-end"><button class="btn primary" type="submit">Save settings</button></div></form></div>'
     + '<div class="col"><div class="card"><h2>People with access <span class="cnt">' + S.members.length + '</span></h2><div class="ppl">'
     + S.members.map(m => personRow({name: m.display_name || 'Unnamed', is_me: m.user_id === S.user.id}, ({owner: 'Created this calendar', admin: 'User · can edit', reviewer: 'Client · can approve', viewer: 'Can view'})[m.role] || m.role,
@@ -867,13 +867,13 @@ function renderSettings() {
     + (canDeleteWs() ? '<div class="card"><h2>Delete calendar</h2><p class="hint">Deletes every post, comment and approval in this calendar. This can’t be undone.</p><div class="row-end"><button class="btn danger" id="delCal">Delete this calendar</button></div></div>' : '') + '</div></div>');
   $('#setForm').addEventListener('submit', async e => {
     e.preventDefault();
-    const th = THEME_KEYS.map((k, i) => [($('[data-theme-i="' + i + '"]').value || '').trim() || 'Theme ' + (i + 1), k]);
+    const th = THEME_KEYS.map((k, i) => [($('[data-theme-i="' + i + '"]').value || '').trim() || (i < 4 ? 'Theme ' + (i + 1) : ''), k]).filter(x => x[0]);
     const row = {name: $('#s-name').value.trim() || w.name, short_name: $('#s-short').value.trim(), title: $('#s-title').value.trim(), subtitle: $('#s-sub').value.trim(), default_cta: $('#s-cta').value, default_hashtags: $('#s-tags').value,
       time_zone: $('#s-tz').value.trim() || 'Asia/Manila', default_post_time: $('#s-time').value || '09:00', themes: th};
     try {
       const old = themes();
       S.ws = await api.q(sb.from('workspaces').update(row).eq('id', w.id).select().single());
-      for (let i = 0; i < 4; i++) if (old[i] && old[i][0] !== th[i][0]) await api.q(sb.from('posts').update({theme: th[i][0]}).eq('workspace_id', w.id).eq('theme', old[i][0]));
+      for (let i = 0; i < th.length; i++) if (old[i] && old[i][0] !== th[i][0]) await api.q(sb.from('posts').update({theme: th[i][0]}).eq('workspace_id', w.id).eq('theme', old[i][0]));
       await loadWsData(); toast('Settings saved.'); renderSettings();
     } catch (err) { toast(errMsg(err)); }
   });

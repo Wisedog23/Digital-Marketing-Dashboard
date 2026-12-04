@@ -6,8 +6,8 @@
   --side:#FFF5EA; --side-2:#FBE4CC; --side-ink:#5A3A24; --side-muted:#A88568; --side-act:#C46A26;
   --ok:#3F8A43; --ok-soft:#E7F3E2; --warn:#A06312; --bad:#C2412D; --bad-soft:#FBE7E2;
   --urgent:#D93A2B; --urgent-ink:#FFFFFF; --notice:#FFD447; --notice-ink:#4A3000;
-  --dream:#D9822B; --worry:#C9472F; --skeptic:#A07A12; --life:#4E8F3E;
-  --dream-soft:#FDEBD5; --worry-soft:#FBE3DC; --skeptic-soft:#FAF0CF; --life-soft:#E5F2DF;
+  --dream:#D9822B; --worry:#C9472F; --skeptic:#A07A12; --life:#4E8F3E; --five:#2F7486;
+  --dream-soft:#FDEBD5; --worry-soft:#FBE3DC; --skeptic-soft:#FAF0CF; --life-soft:#E5F2DF; --five-soft:#DCEEF2;
   --c-capy:#C4783A; --c-yuzu:#F29F1C; --c-leaf:#5E9E45; --c-sky:#4E8DB8; --c-rose:#D9677A;
   --scrim:rgba(58,36,22,.38);
   --font-display:"Poppins",system-ui,sans-serif;
@@ -183,7 +183,7 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:now
 .addday{border:0;background:transparent;color:var(--muted);cursor:pointer;font-size:17px;width:24px;height:22px;border-radius:6px;opacity:0}
 .day:hover .addday,.addday:focus-visible{opacity:1}
 @media (hover:none){.addday{opacity:.7}}
-.t-dream{--c:var(--dream);--cs:var(--dream-soft)}.t-worry{--c:var(--worry);--cs:var(--worry-soft)}.t-skeptic{--c:var(--skeptic);--cs:var(--skeptic-soft)}.t-life{--c:var(--life);--cs:var(--life-soft)}
+.t-dream{--c:var(--dream);--cs:var(--dream-soft)}.t-worry{--c:var(--worry);--cs:var(--worry-soft)}.t-skeptic{--c:var(--skeptic);--cs:var(--skeptic-soft)}.t-life{--c:var(--life);--cs:var(--life-soft)}.t-five{--c:var(--five);--cs:var(--five-soft)}
 .chip{display:flex;flex-direction:column;gap:2px;width:100%;text-align:left;border:0;border-radius:6px;background:var(--cs,var(--surface-2));color:var(--ink);padding:5px 7px;cursor:pointer;font:inherit}
 .chip:hover{box-shadow:inset 0 0 0 1px var(--c,var(--accent))}
 .chip.approved{box-shadow:inset 0 0 0 1.5px var(--ok)}
