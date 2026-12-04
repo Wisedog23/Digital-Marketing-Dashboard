@@ -304,7 +304,7 @@ async function renderMyBusiness() {
     return;
   }
   const mine = C.posts.filter(p => p.business_id === b.id), myCourses = C.courses.filter(c => c.publisher_id === S.user.id);
-  shell('community', 'My business', 'Keep your profile, posts and courses up to date', '<button class="btn" data-biz-edit="' + esc(b.id) + '">Edit profile</button><button class="btn primary" data-post-new>+ New post</button>',
+  shell('community', 'My business', 'Keep your profile, posts and courses up to date', (b.status === 'active' ? featBtn('business', b.id) : '') + '<button class="btn" data-biz-edit="' + esc(b.id) + '">Edit profile</button><button class="btn primary" data-post-new>+ New post</button>',
     tabs('') + (b.status !== 'active' ? '<div class="viewbar">Your business is hidden from Local Finds right now. An admin can show it again.</div>' : '')
     + '<div class="mybiz">' + bizCard(b) + '<div class="card grow">' + contactRows(b) + '</div></div>'
     + '<section class="cblock"><div class="ch"><h2>Your posts <span class="cnt">' + mine.length + '</span></h2></div><div class="feed">' + (mine.length ? mine.map(p => postCard(p)).join('') : '<div class="empty-c">' + capy('thinking', 'mini') + '<p>No posts yet. Share a product, service or update.</p></div>') + '</div></section>'
@@ -328,7 +328,7 @@ function bizEditor(b, asListing) {
       + '<div class="field"><span class="flabel">Cover photo</span><div class="row-wrap">' + (d.cover_path ? '<img class="covermini" src="' + esc(media(d.cover_path)) + '" alt="">' : '') + '<label class="btn sm" for="bz-cover">Upload</label><input id="bz-cover" type="file" accept="' + IMG_OK.join(',') + '" hidden>' + (d.cover_path ? '<button type="button" class="btn sm danger" data-bz-nocover>Remove</button>' : '') + '</div></div></div>'
       + '<div class="field"><span class="flabel">Business pictures <span>' + d.photos.length + ' of 8</span></span><div class="thumbs">' + d.photos.map((src, i) => '<span class="th"><img src="' + esc(media(src)) + '" alt=""><button type="button" class="rm" data-bz-rmimg="' + i + '" aria-label="Remove picture">×</button></span>').join('') + (d.photos.length < 8 ? '<label class="th add" for="bz-photos">+<input id="bz-photos" type="file" accept="' + IMG_OK.join(',') + '" multiple hidden></label>' : '') + '</div></div>'
       + (isAdminUp() && b ? '<div class="field"><label for="bz-status">Visibility</label><select id="bz-status"><option value="active"' + (d.status === 'active' ? ' selected' : '') + '>Shown in Local Finds</option><option value="hidden"' + (d.status === 'hidden' ? ' selected' : '') + '>Hidden</option></select></div>' : '')
-      + (listing && !b ? '<label class="check"><input type="checkbox" id="bz-feat"' + (feat ? ' checked' : '') + '> Feature it in Local Finds and The Circle right away</label>' : '')
+      + (!b && (listing || isAdminUp()) ? '<label class="check"><input type="checkbox" id="bz-feat"' + (feat ? ' checked' : '') + '> Feature it in Local Finds and The Circle right away</label>' : '')
       + '<div class="row-end"><button type="button" class="btn" data-mclose>Cancel</button><button class="btn primary" type="submit">' + (listing && !b ? 'Add listing' : 'Save profile') + '</button></div></form>');
     wideModal();
     const f = $('#bzForm');
@@ -367,8 +367,11 @@ function bizEditor(b, asListing) {
         else if (listing) {
           const nb = await api.q(sb().from('businesses').insert(Object.assign(row, {owner_id: null})).select().single());
           if (feat && nb && nb.id) await api.rpc('set_featured', {k: 'business', ids: C.featured.filter(f => f.kind === 'business').map(f => f.ref_id).concat([nb.id])});
-        } else await api.q(sb().from('businesses').insert(row));
-        closeModal(); toast(listing && !b ? (feat ? 'Listing added and featured.' : 'Listing added.') : 'Business profile saved.'); await load(true); H.route();
+        } else {
+          const nb = await api.q(sb().from('businesses').insert(row).select().single());
+          if (isAdminUp() && feat && nb && nb.id) await api.rpc('set_featured', {k: 'business', ids: C.featured.filter(f => f.kind === 'business').map(f => f.ref_id).concat([nb.id])});
+        }
+        closeModal(); toast(!b && (listing || isAdminUp()) ? (feat ? 'Saved and featured in the carousels.' : 'Saved.') : 'Business profile saved.'); await load(true); H.route();
       } catch (err) { toast(errMsg(err)); }
     });
   };
@@ -531,7 +534,7 @@ function featPanel(kind) {
     + (cands.length ? cands.map(c => '<div class="pp"><div class="nm">' + esc(c.name) + '<small>' + esc(c.sub) + '</small></div><button class="btn sm primary" data-feat-add="' + kind + '" data-id="' + esc(c.id) + '">Add</button></div>').join('') : '<p class="hint">' + ({business: 'No more approved businesses to add.', product: 'No more published products or services to add.', course: 'No more published courses to add.'})[kind] + '</p>') + '</div></div></div>';
 }
 async function saveFeatured(kind, ids) {
-  try { await api.rpc('set_featured', {k: kind, ids}); await load(true); renderAdmin(); } catch (e) { toast(errMsg(e)); }
+  try { await api.rpc('set_featured', {k: kind, ids}); await load(true); H.route(); } catch (e) { toast(errMsg(e)); }
 }
 function wireAdmin() {
   const cat = $('#catForm');
