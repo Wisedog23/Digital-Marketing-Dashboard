@@ -209,7 +209,7 @@ function sidebar(active) {
       + navLink('#/c/' + id + '/approvals', 'check', 'Approvals', active === 'wapp', pend && r !== 'client' ? '<span class="nb">' + pend + '</span>' : '')
       + (isTeam() && canEditWs() ? '<button data-share>' + ico('link') + '<span class="nl">Share with client</span></button>' : '')
       + (canEditWs() ? navLink('#/c/' + id + '/settings', 'gear', 'Calendar settings', active === 'wset') : '')
-      + (r === 'user' ? '<p class="nav-h">My workspace</p>' + navLink('#/', 'dash', 'Dashboard', false) + userNav('') + navLink('#/calendars', 'cal', 'Content planner', false) + (has('community') ? navLink('#/community', 'globe', 'Community', false) : '') + navLink('#/announcements', 'mega', 'Announcements', false, annBadge)
+      + (r === 'user' ? '<p class="nav-h">My workspace</p>' + navLink('#/', 'dash', 'Dashboard', false) + userNav('') + navLink('#/calendars', 'cal', 'Content planner', false) + (has('community') ? navLink('#/community', 'globe', 'Community <span class="beta">Beta</span>', false) : '') + navLink('#/announcements', 'mega', 'Announcements', false, annBadge)
         : isTeam() ? '<p class="nav-h">Workspace</p>' + navLink('#/', 'dash', 'Dashboard', false) + navLink('#/announcements', 'mega', 'Announcements', false, annBadge) : '')
       + '</nav>';
   } else {
@@ -222,11 +222,11 @@ function sidebar(active) {
       h += '<p class="nav-h">Overview</p>' + navLink('#/', 'dash', 'Dashboard', active === 'home') + navLink('#/calendars', 'cal', 'Client calendars', active === 'cals')
         + '<p class="nav-h">People</p>' + (r === 'superadmin' ? navLink('#/admins', 'shield', 'Admins', active === 'admins') : '') + navLink('#/users', 'users', 'Users', active === 'users')
         + '<p class="nav-h">Communication</p>' + navLink('#/announcements', 'mega', 'Announcements', active === 'anns', annBadge)
-        + '<p class="nav-h">Community</p>' + navLink('#/community', 'globe', 'Community', active === 'community') + navLink('#/community-admin', 'gear', 'Community admin', active === 'cadmin', S.pendingBiz ? '<span class="nb hot">' + S.pendingBiz + '</span>' : '')
+        + '<p class="nav-h">Community</p>' + navLink('#/community', 'globe', 'Community <span class="beta">Beta</span>', active === 'community') + navLink('#/community-admin', 'gear', 'Community admin', active === 'cadmin', S.pendingBiz ? '<span class="nb hot">' + S.pendingBiz + '</span>' : '')
         + '<p class="nav-h">My tools</p>' + navLink('#/notepad', 'note', 'Notepad', active === 'notepad');
     } else if (r === 'user') {
       h += '<p class="nav-h">My workspace</p>' + navLink('#/', 'dash', 'Dashboard', active === 'home') + userNav(active)
-        + '<p class="nav-h">Clients</p>' + navLink('#/calendars', 'cal', 'Content planner', active === 'cals') + (has('community') ? navLink('#/community', 'globe', 'Community', active === 'community') : '') + navLink('#/announcements', 'mega', 'Announcements', active === 'anns', annBadge);
+        + '<p class="nav-h">Clients</p>' + navLink('#/calendars', 'cal', 'Content planner', active === 'cals') + (has('community') ? navLink('#/community', 'globe', 'Community <span class="beta">Beta</span>', active === 'community') : '') + navLink('#/announcements', 'mega', 'Announcements', active === 'anns', annBadge);
     } else {
       h += navLink('#/', 'cal', 'My calendars', active === 'home');
     }

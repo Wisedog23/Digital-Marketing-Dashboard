@@ -83,7 +83,7 @@ async function fetchPreview(url) {
 function tabs(active) {
   const t = C.settings.tabs, admin = isAdminUp();
   const item = (key, href, icon, label) => (t[key] || admin) ? '<a href="' + href + '" class="ctab"' + (active === key ? ' aria-current="page"' : '') + '>' + ico(icon) + '<span>' + label + (!t[key] ? ' <small>(hidden)</small>' : '') + '</span></a>' : '';
-  return '<nav class="ctabs" aria-label="Community sections">' + item('local', '#/community', 'store', 'Local Finds') + item('learn', '#/community/learn', 'book', 'Learn & Grow') + item('circle', '#/community/circle', 'circle', 'The Circle') + '</nav>';
+  return '<nav class="ctabs" aria-label="Community sections">' + item('local', '#/community', 'store', 'Local Finds') + item('learn', '#/community/learn', 'book', 'Learn & Grow') + item('circle', '#/community/circle', 'circle', 'The Circle') + '<span class="beta" title="Community is new and still changing">Beta</span></nav>';
 }
 function stop() { timers.splice(0).forEach(clearInterval); }
 function carousel(id, title, cards, emptyText) {
@@ -454,20 +454,145 @@ function courseEditor(existing) {
 }
 
 // ------------------------------------------------------------------ The Circle
-async function renderCircle() {
+const FL = {list: [], mine: new Set(), q: '', bq: '', err: null};
+async function loadFreelancers() {
+  FL.err = null;
+  try {
+    const [list, stars] = await Promise.all([
+      api.q(sb().from('freelancers').select('*').order('stars', {ascending: false}).order('created_at', {ascending: true})),
+      api.q(sb().from('freelancer_stars').select('freelancer_id'))]);
+    FL.list = list.map(f => Object.assign(f, {skills: Array.isArray(f.skills) ? f.skills : [], photos: Array.isArray(f.photos) ? f.photos : []}));
+    FL.mine = new Set(stars.map(x => x.freelancer_id));
+  } catch (e) { FL.err = e; FL.list = []; }
+}
+const myFreelancer = () => FL.list.find(f => f.user_id === S.user.id) || null;
+const canModerateFl = f => !S.preview && isAdminUp() && f.user_id !== S.user.id;
+const ranked = () => FL.list.filter(f => f.status === 'active').sort((a, b) => b.stars - a.stars || (a.created_at < b.created_at ? -1 : 1));
+const starBtn = f => {
+  const own = f.user_id === S.user.id, on = FL.mine.has(f.id), full = f.stars >= 1000 && !on;
+  return '<button class="starbtn' + (on ? ' on' : '') + '" data-fl-star="' + esc(f.id) + '"' + (own || S.preview || full ? ' disabled' : '') + ' aria-pressed="' + on + '" title="' + (own ? 'You can’t star your own profile' : full ? 'This freelancer has the maximum 1000 stars' : on ? 'Take back your star' : 'Give a star') + '">'
+    + '<span aria-hidden="true">' + (on ? '★' : '☆') + '</span><b>' + f.stars + '</b><span class="sr-only"> stars</span></button>';
+};
+function flCard(f, rank) {
+  const sk = f.skills.slice(0, 2), more = f.skills.length - sk.length;
+  return '<article class="flcard' + (rank <= 3 ? ' top' + rank : '') + '">'
+    + '<span class="rank" aria-label="Rank ' + rank + '">#' + rank + '</span>'
+    + '<button class="flmain" data-fl-open="' + esc(f.id) + '">' + pic(f.avatar_path, 'flav', f.name)
+    + '<span class="flt"><b>' + esc(f.name) + '</b><span class="hint one">' + esc(f.headline || 'Freelancer') + '</span>' + (f.location ? '<span class="loc one">' + ico('pin') + esc(f.location) + '</span>' : '') + '</span></button>'
+    + '<div class="flfoot"><span class="skills">' + sk.map(x => '<span class="skill">' + esc(x) + '</span>').join('') + (more > 0 ? '<span class="skill more">+' + more + '</span>' : '') + '</span>' + starBtn(f) + '</div></article>';
+}
+function bizMini(b) {
+  const badge = isFeat('business', b.id) && !(isAdminUp() && !S.preview);
+  return '<article class="flcard biz' + (badge ? ' badged' : '') + '">' + (badge ? '<span class="rank feat">★ Featured</span>' : '')
+    + '<button class="flmain" data-biz="' + esc(b.id) + '">' + pic(b.logo_path, 'flav sq', b.name)
+    + '<span class="flt"><b>' + esc(b.name) + '</b><span class="hint one">' + esc(b.category || 'Local business') + '</span>' + (b.location ? '<span class="loc one">' + ico('pin') + esc(b.location) + '</span>' : '') + '</span></button>'
+    + '<div class="flfoot"><span class="hint one grow">' + esc(b.description || '') + '</span>' + featBtn('business', b.id) + '</div></article>';
+}
+function openFl(id) {
+  const f = FL.list.find(x => x.id === id); if (!f) { toast('That profile isn’t available.'); return; }
+  const copy = v => '<button class="btn sm" data-copytext="' + esc(v) + '">' + ico('copy') + 'Copy</button>';
+  const own = f.user_id === S.user.id;
+  modal('<div class="bmodal"><div class="flhead">' + pic(f.avatar_path, 'flav xl', f.name) + '<div class="grow"><h2>' + esc(f.name) + '</h2><span class="hint">' + esc(f.headline || 'Freelancer') + '</span>' + (f.location ? '<p class="loc">' + ico('pin') + esc(f.location) + '</p>' : '') + '</div>' + starBtn(f) + '</div>'
+    + (f.status === 'hidden' ? '<span class="pill warn">Hidden from The Circle</span>' : '')
+    + (f.skills.length ? '<div class="skills wrap">' + f.skills.map(x => '<span class="skill">' + esc(x) + '</span>').join('') + '</div>' : '')
+    + (f.bio ? '<p class="pdesc">' + esc(f.bio) + '</p>' : '')
+    + '<div class="contact">' + (f.email ? '<div class="crow2">' + ico('mail') + '<span class="grow">' + esc(f.email) + '</span>' + copy(f.email) + '</div>' : '') + (f.phone ? '<div class="crow2">' + ico('phone') + '<span class="grow">' + esc(f.phone) + '</span>' + copy(f.phone) + '</div>' : '') + '</div>'
+    + '<div class="row-wrap">' + (safeURL(f.portfolio_url) ? '<a class="btn" href="' + esc(safeURL(f.portfolio_url)) + '" target="_blank" rel="noopener noreferrer nofollow">' + ico('ext') + 'View portfolio</a>' : '') + (safeURL(f.website_url) ? '<a class="btn" href="' + esc(safeURL(f.website_url)) + '" target="_blank" rel="noopener noreferrer nofollow">' + ico('ext') + 'Visit website</a>' : '') + '</div>'
+    + (f.photos.length ? '<h3>Work samples</h3><div class="pimgs n' + Math.min(f.photos.length, 4) + '">' + f.photos.map(src => '<button class="pimg" data-zoom="' + esc(media(src)) + '"><img src="' + esc(media(src)) + '" alt="" loading="lazy"></button>').join('') + '</div>' : '')
+    + '<p class="hint">Reach out to freelancers directly. Nothing is booked or paid through this app.</p>'
+    + '<div class="row-end">' + (own ? '<button class="btn" data-fl-edit>Edit my profile</button>' : '')
+    + (canModerateFl(f) ? '<button class="btn" data-fl-hide="' + esc(f.id) + '">' + (f.status === 'active' ? 'Hide' : 'Show') + '</button><button class="btn danger" data-fl-del="' + esc(f.id) + '" data-name="' + esc(f.name) + '">Remove</button>' : '')
+    + '<button class="btn" data-mclose>Close</button></div></div>');
+  wideModal();
+}
+function flEditor() {
+  const ex = myFreelancer();
+  const d = ex ? JSON.parse(JSON.stringify(ex)) : {name: S.name || '', headline: '', skills: [], bio: '', location: '', email: '', phone: '', website_url: '', portfolio_url: '', avatar_path: '', photos: []};
+  let skillsText = d.skills.join(', ');
+  const fld = (k, l, o) => '<div class="field"><label for="fl-' + k + '">' + l + (o && o.opt ? ' <span>Optional</span>' : '') + '</label>' + (o && o.area ? '<textarea id="fl-' + k + '" rows="3" maxlength="' + o.max + '">' + esc(d[k]) + '</textarea>' : '<input id="fl-' + k + '" maxlength="' + ((o && o.max) || 120) + '"' + (o && o.type ? ' type="' + o.type + '"' : '') + (o && o.ph ? ' placeholder="' + o.ph + '"' : '') + (o && o.req ? ' required' : '') + ' value="' + esc(d[k]) + '">') + '</div>';
+  const draw = () => {
+    modal('<form id="flForm"><h2>' + (ex ? 'Edit freelancer profile' : 'Register as a freelancer') + '</h2><p class="hint">Your profile is listed in The Circle for everyone in the community. Others can give you a star; the most-starred freelancers are listed first.</p>'
+      + '<div class="row-wrap">' + pic(d.avatar_path, 'flav xl', d.name) + '<label class="btn sm" for="fl-av">Upload photo</label><input id="fl-av" type="file" accept="' + IMG_OK.join(',') + '" hidden>' + (d.avatar_path ? '<button type="button" class="btn sm danger" data-fl-noav>Remove</button>' : '') + '</div>'
+      + '<div class="grid2">' + fld('name', 'Name', {req: true, max: 80}) + fld('headline', 'What you do', {max: 90, ph: 'e.g. Social media manager & Canva designer'}) + '</div>'
+      + '<div class="field"><label for="fl-skills">Skills <span>Separate with commas, up to 15</span></label><input id="fl-skills" maxlength="600" placeholder="Copywriting, Canva, Reels editing" value="' + esc(skillsText) + '"></div>'
+      + fld('bio', 'About you', {area: true, max: 800, opt: true})
+      + '<div class="grid2">' + fld('email', 'Email', {type: 'email', max: 120, opt: true}) + fld('phone', 'Contact number', {max: 60, opt: true}) + '</div>'
+      + '<div class="grid2">' + fld('portfolio_url', 'Portfolio link', {type: 'url', max: 500, opt: true, ph: 'https://'}) + fld('website_url', 'Website', {type: 'url', max: 500, opt: true, ph: 'https://'}) + '</div>'
+      + fld('location', 'Location', {max: 120, opt: true})
+      + '<div class="field"><span class="flabel">Pictures of your work <span>' + d.photos.length + ' of 6</span></span><div class="thumbs">' + d.photos.map((src, i) => '<span class="th"><img src="' + esc(media(src)) + '" alt=""><button type="button" class="rm" data-fl-rmimg="' + i + '" aria-label="Remove picture">×</button></span>').join('') + (d.photos.length < 6 ? '<label class="th add" for="fl-photos">+<input id="fl-photos" type="file" accept="' + IMG_OK.join(',') + '" multiple hidden></label>' : '') + '</div></div>'
+      + '<div class="row-end">' + (ex ? '<button type="button" class="btn danger" data-fl-del="' + esc(ex.id) + '" data-name="your profile">Delete profile</button><span style="flex:1"></span>' : '') + '<button type="button" class="btn" data-mclose>Cancel</button><button class="btn primary" type="submit">' + (ex ? 'Save profile' : 'Register') + '</button></div></form>');
+    wideModal();
+    const f = $('#flForm');
+    const sync = () => { ['name', 'headline', 'bio', 'email', 'phone', 'portfolio_url', 'website_url', 'location'].forEach(k => { const el = $('#fl-' + k); if (el) d[k] = el.value; }); skillsText = $('#fl-skills').value; };
+    f.addEventListener('input', sync);
+    f.addEventListener('change', async e => {
+      sync(); const files = Array.from(e.target.files || []);
+      try {
+        if (e.target.id === 'fl-av' && files[0]) { d.avatar_path = await uploadImg(files[0], 'freelancer'); draw(); }
+        if (e.target.id === 'fl-photos') { for (const file of files.slice(0, 6 - d.photos.length)) d.photos.push(await uploadImg(file, 'work')); draw(); }
+      } catch (err) { toast(err.message || errMsg(err)); }
+    });
+    f.addEventListener('click', e => { const t = e.target.closest('button'); if (!t) return; sync();
+      if (t.dataset.flRmimg !== undefined) { d.photos.splice(Number(t.dataset.flRmimg), 1); draw(); }
+      else if ('flNoav' in t.dataset) { d.avatar_path = ''; draw(); } });
+    f.addEventListener('submit', async e => {
+      e.preventDefault(); sync();
+      for (const k of ['portfolio_url', 'website_url']) if (d[k].trim() && !safeURL(d[k])) { toast('Links must start with https:// or http://'); return; }
+      const skills = Array.from(new Set(skillsText.split(',').map(x => x.trim().slice(0, 40)).filter(Boolean)));
+      if (skills.length > 15) { toast('Add up to 15 skills.'); return; }
+      const row = {name: d.name.trim(), headline: d.headline.trim(), skills, bio: d.bio.trim(), email: d.email.trim(), phone: d.phone.trim(), portfolio_url: d.portfolio_url.trim(), website_url: d.website_url.trim(), location: d.location.trim(), avatar_path: d.avatar_path, photos: d.photos};
+      try {
+        if (ex) await api.q(sb().from('freelancers').update(row).eq('id', ex.id)); else await api.q(sb().from('freelancers').insert(row));
+        closeModal(); toast(ex ? 'Profile saved.' : 'You’re listed in The Circle.'); await loadFreelancers(); paintCircle();
+      } catch (err) { toast(errMsg(err)); }
+    });
+  };
+  draw();
+}
+async function renderCircle(m) {
   if (!inCommunity()) { communityOff(); return; }
   shell('community', 'Community', 'Connect, network and collaborate', '', '<p class="hint">Loading…</p>');
-  await load(); if (location.hash !== '#/community/circle') return;
+  await Promise.all([load(), loadFreelancers()]); if (!location.hash.startsWith('#/community/circle')) return;
   if (!C.settings.tabs.circle && !isAdminUp()) { location.replace('#/community'); return; }
-  const link = safeURL(C.settings.discord);
-  const benefits = [['circle', 'Meet other freelancers'], ['store', 'Connect with local business owners'], ['link', 'Find collaboration opportunities'], ['book', 'Share knowledge and experiences'], ['pin', 'Discover local events and meetups']];
-  shell('community', 'Community', 'Connect, network and collaborate', '',
-    tabs('circle') + '<section class="circle-hero">' + capy('cheer', 'heroimg') + '<div><h2>Work independently. Grow together.</h2><p>Connect with freelancers and business owners, share opportunities, learn from each other, and build meaningful collaborations.</p>'
+  paintCircle();
+}
+function paintCircle() {
+  const view = location.hash === '#/community/circle/business' ? 'biz' : 'fl';
+  const link = safeURL(C.settings.discord), me = myFreelancer(), all = ranked();
+  const bizAll = C.biz.filter(publicBiz);
+  const bizList = bizAll.filter(b => isFeat('business', b.id)).sort((a, b) => C.featured.findIndex(f => f.kind === 'business' && f.ref_id === a.id) - C.featured.findIndex(f => f.kind === 'business' && f.ref_id === b.id))
+    .concat(bizAll.filter(b => !isFeat('business', b.id)));
+  const regBtn = S.preview ? '' : me ? '<button class="btn" data-fl-edit>Edit my freelancer profile</button>' : '<button class="btn primary" data-fl-edit>Register as freelancer</button>';
+  const bizBtn = S.preview ? '' : amOwner() ? (myBiz() ? '<a class="btn" href="#/community/my-business">My business</a>' : '<a class="btn primary" href="#/community/my-business">Create your business listing</a>') : isAdminUp() ? '<button class="btn" data-biz-edit="listing">+ Add a business listing</button>' : '';
+  shell('community', 'Community', 'Connect, network and collaborate', view === 'fl' ? regBtn : bizBtn,
+    tabs('circle') + '<section class="circle-hero">' + capy('cheer', 'heroimg') + '<div><h2>Work independently. Grow together.</h2><p>Meet other freelancers, connect with local business owners, and build collaborations.</p>'
     + (link ? '<a class="btn primary lg" href="' + esc(link) + '" target="_blank" rel="noopener noreferrer">' + ico('chat') + 'Join our community on Discord</a>' : '<span class="pill">The community invite link is coming soon.</span>') + '</div></section>'
-    + '<ul class="benefits">' + benefits.map(([i, t]) => '<li>' + ico(i) + '<span>' + esc(t) + '</span></li>').join('') + '</ul>'
-    + carousel('carBiz', 'Featured businesses', featured('business').map(bizCard), 'No featured businesses yet.')
-    + carousel('carProd', 'Featured products', featured('product').map(prodCard), 'No products available yet.'));
-  wireCarousels();
+    + '<div class="seg csub" role="group" aria-label="The Circle sections"><a href="#/community/circle" aria-current="' + (view === 'fl' ? 'page' : 'false') + '">' + ico('circle') + 'Meet other freelancers <span class="cnt">' + all.length + '</span></a><a href="#/community/circle/business" aria-current="' + (view === 'biz' ? 'page' : 'false') + '">' + ico('store') + 'Connect with local business owners <span class="cnt">' + bizList.length + '</span></a></div>'
+    + (view === 'fl'
+      ? '<section class="cblock"><div class="ch"><p class="hint">Give a star to freelancers you’d recommend (one star from each person). The most-starred are listed first.</p></div>'
+        + (FL.err ? '<div class="viewbar">Freelancer profiles couldn’t load. Try again in a moment.</div>' : '')
+        + (me && me.status === 'hidden' ? '<div class="viewbar">Your freelancer profile is hidden by an admin.</div>' : '')
+        + '<input id="flQ" class="search" type="search" value="' + esc(FL.q) + '" placeholder="Search by name, skill or location" aria-label="Search freelancers"><div class="flgrid" id="flGrid"></div></section>'
+      : '<section class="cblock"><p class="hint">Business account owners are listed here. ' + (isAdminUp() ? 'Use ☆ Feature to put a business at the top.' : 'Featured businesses are chosen by admins.') + '</p>'
+        + '<input id="bzQ" class="search" type="search" value="' + esc(FL.bq) + '" placeholder="Search by business, category or location" aria-label="Search businesses"><div class="flgrid" id="bzGrid"></div></section>'));
+  const paintFl = () => { const q = FL.q.trim().toLowerCase(); const list = all.map((f, i) => [f, i + 1]).filter(([f]) => !q || [f.name, f.headline, f.location, f.skills.join(' ')].join(' ').toLowerCase().includes(q));
+    $('#flGrid').innerHTML = list.length ? list.map(([f, r]) => flCard(f, r)).join('') : '<div class="empty-c small">' + capy('thinking', 'mini') + '<p>' + (q ? 'No freelancers match that search.' : 'No freelancers yet. Be the first to register!') + '</p></div>'; };
+  const paintBz = () => { const q = FL.bq.trim().toLowerCase(); const list = bizList.filter(b => !q || [b.name, b.category, b.location, b.description].join(' ').toLowerCase().includes(q));
+    $('#bzGrid').innerHTML = list.length ? list.map(bizMini).join('') : '<div class="empty-c small">' + capy('thinking', 'mini') + '<p>' + (q ? 'No businesses match that search.' : 'No business owners listed yet.') + '</p></div>'; };
+  if (view === 'fl') { paintFl(); $('#flQ').addEventListener('input', e => { FL.q = e.target.value; paintFl(); }); }
+  else { paintBz(); $('#bzQ').addEventListener('input', e => { FL.bq = e.target.value; paintBz(); }); }
+}
+async function toggleStar(id) {
+  const f = FL.list.find(x => x.id === id); if (!f) return;
+  const on = FL.mine.has(id);
+  try {
+    if (on) await api.q(sb().from('freelancer_stars').delete().eq('freelancer_id', id).eq('user_id', S.user.id));
+    else await api.q(sb().from('freelancer_stars').insert({freelancer_id: id}));
+    toast(on ? 'Star taken back.' : 'You gave ' + f.name + ' a star.');
+  } catch (e) { toast(/maximum of 1000/.test((e && e.message) || '') ? 'This freelancer already has the maximum 1000 stars.' : errMsg(e)); }
+  await loadFreelancers();
+  const open = $('#modal'); if (open) openFl(id);
+  if (location.hash.startsWith('#/community/circle')) paintCircle();
 }
 function communityOff() { shell('community', 'Community', '', '', S.role === 'user' ? H.featureOff('Community') : '<div class="empty">Community is for the team.</div>'); }
 
@@ -573,6 +698,11 @@ document.addEventListener('click', async e => {
   if (d.prod) { e.preventDefault(); openProd(d.prod); return; }
   if (d.zoom) { const z = document.createElement('div'); z.className = 'lightbox'; z.id = 'lb'; z.innerHTML = '<img src="' + esc(d.zoom) + '" alt="Picture"><button class="btn" data-lbclose>Close</button>'; document.body.appendChild(z); return; }
   if (d.copytext) { try { await navigator.clipboard.writeText(d.copytext); toast('Copied.'); } catch (er) { toast('Copying is blocked here. ' + d.copytext); } return; }
+  if (d.flStar) { e.preventDefault(); toggleStar(d.flStar); return; }
+  if (d.flOpen) { openFl(d.flOpen); return; }
+  if ('flEdit' in d) { flEditor(); return; }
+  if (d.flHide) { const f = FL.list.find(x => x.id === d.flHide); if (!f) return; try { await api.q(sb().from('freelancers').update({status: f.status === 'active' ? 'hidden' : 'active'}).eq('id', f.id)); toast(f.status === 'active' ? 'Profile hidden from The Circle.' : 'Profile shown again.'); await loadFreelancers(); openFl(f.id); paintCircle(); } catch (er) { toast(errMsg(er)); } return; }
+  if (d.flDel) { confirmBox('Remove ' + d.name + '?', 'The freelancer profile and its stars are deleted. This can’t be undone.', 'Remove', async () => { await api.q(sb().from('freelancers').delete().eq('id', d.flDel)); toast('Freelancer profile removed.'); await loadFreelancers(); paintCircle(); }); return; }
   if ('bizRequest' in d) { requestForm(); return; }
   if ('postNew' in d) { postEditor(null); return; }
   if (d.postEdit) { const p = C.posts.find(x => x.id === d.postEdit); if (p) postEditor(p); return; }
@@ -616,7 +746,7 @@ window.addEventListener('hashchange', stop);
 H.routes.push(
   [/^#\/community-admin(?:\/(requests|businesses|featured|courses|settings))?$/, renderAdmin],
   [/^#\/community\/learn$/, renderLearn],
-  [/^#\/community\/circle$/, renderCircle],
+  [/^#\/community\/circle(?:\/business)?$/, renderCircle],
   [/^#\/community\/my-business$/, renderMyBusiness],
   [/^#\/community$/, renderLocal]
 );
