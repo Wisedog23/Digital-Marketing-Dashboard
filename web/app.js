@@ -364,6 +364,8 @@ function confirmDeleteCal(id, name, posts) {
     } catch (err) { toast(err.message && !err.code ? err.message : errMsg(err)); $('#delGo').disabled = false; }
   });
 }
+// Only the admin a calendar belongs to (or the super admin) can delete it. The database enforces this too.
+const canDeleteWs = () => !S.preview && S.ws && (S.realRole === 'superadmin' || (S.realRole === 'admin' && S.ws.admin_id === S.user.id));
 function calTable(list) {
   if (!list.length) return '<div class="empty">' + (isTeam() ? 'No client calendars yet. Click <b>New calendar</b> to add one.' : 'No calendars yet.') + '</div>';
   return '<div class="tablewrap"><table><thead><tr><th>Client</th><th class="num">Posts</th><th class="num hide-sm">Ready</th><th>Client approved</th><th class="num hide-sm">Designs</th><th class="hide-sm">Next post</th><th class="hide-sm">Last activity</th><th></th></tr></thead><tbody>'
@@ -372,7 +374,7 @@ function calTable(list) {
         + '<td class="num">' + c.posts + '</td><td class="num hide-sm">' + c.ready + '</td>'
         + '<td><div class="row-wrap" style="flex-wrap:nowrap"><div class="bar" style="flex:1"><i style="width:' + pct + '%"></i></div><span class="hint" style="white-space:nowrap">' + c.approved + ' of ' + c.posts + '</span></div></td>'
         + '<td class="num hide-sm">' + c.designs + '</td><td class="hide-sm">' + (c.next_date ? esc(nice(c.next_date)) : '<span class="hint">None</span>') + '</td>'
-        + '<td class="hide-sm">' + esc(ago(c.last_activity)) + '</td><td class="num"><div class="row-wrap" style="flex-wrap:nowrap;justify-content:flex-end"><a class="btn sm" href="#/c/' + esc(c.id) + '">Open</a>' + (isAdminUp() && !S.preview ? '<button class="btn sm danger" data-del-cal="' + esc(c.id) + '" data-name="' + esc(c.name) + '" data-posts="' + (c.posts || 0) + '">Delete</button>' : '') + '</div></td></tr>'; }).join('')
+        + '<td class="hide-sm">' + esc(ago(c.last_activity)) + '</td><td class="num"><div class="row-wrap" style="flex-wrap:nowrap;justify-content:flex-end"><a class="btn sm" href="#/c/' + esc(c.id) + '">Open</a>' + (isAdminUp() && !S.preview && c.my_role === 'owner' ? '<button class="btn sm danger" data-del-cal="' + esc(c.id) + '" data-name="' + esc(c.name) + '" data-posts="' + (c.posts || 0) + '">Delete</button>' : '') + '</div></td></tr>'; }).join('')
     + '</tbody></table></div>';
 }
 async function renderHome(which) {
@@ -471,7 +473,7 @@ async function renderAdmins() {
     + '<p class="hint">To use super admin in another browser, copy <b>My sign-in link</b> at the bottom of the sidebar, or open this site with <b>#/super</b> at the end of the address and enter your super admin code.</p></div>'
     + '<div class="card"><h2>Users by admin <span class="cnt">' + T.users.length + '</span></h2><p class="hint">Each admin only sees their own users. Choose who each person belongs to; the unassigned calendars they work on move with them.</p><div class="ppl">'
     + (T.users.length ? T.users.map(u => personRow(u, (u.business ? 'Business user' : 'User') + ' · ' + u.calendars.length + ' calendar' + (u.calendars.length === 1 ? '' : 's') + (u.calendars.length ? ': ' + u.calendars.slice(0, 2).map(c => esc(c.name)).join(', ') + (u.calendars.length > 2 ? '…' : '') : '') + ' · seen ' + esc(ago(u.last_seen)),
-        adminPick('assign-user', u.id, u.admin_id, T.admins) + '<button class="btn sm primary" data-login="' + esc(u.id) + '" data-name="' + esc(u.name) + '">Sign-in link</button><button class="btn sm" data-make-admin="' + esc(u.id) + '" data-name="' + esc(u.name) + '">Make admin</button>')).join('') : '<p class="hint">No users yet.</p>')
+        adminPick('assign-user', u.id, u.admin_id, T.admins) + '<button class="btn sm primary" data-login="' + esc(u.id) + '" data-name="' + esc(u.name) + '">Sign-in link</button>')).join('') : '<p class="hint">No users yet.</p>')
     + '</div></div>'
     + '<div class="card"><h2>Client calendars by admin <span class="cnt">' + T.calendars.length + '</span></h2><p class="hint">Each admin only sees the client calendars that belong to them. Unassigned ones are only visible to you and the people already working on them.</p><div class="ppl">'
     + (T.calendars.length ? T.calendars.map(c => '<div class="pp"><div class="nm">' + esc(c.name) + '<small>' + (c.admin_id ? 'Belongs to ' + esc((T.admins.find(a => a.id === c.admin_id) || {}).name || 'an admin') : 'Unassigned') + '</small></div>' + adminPick('assign-cal', c.id, c.admin_id, T.admins) + '</div>').join('') : '<p class="hint">No client calendars yet.</p>')
@@ -584,14 +586,25 @@ async function renderInvite(tok) {
   let info = null; try { info = await api.rpc('invite_info', {t: tok}); } catch (e) {}
   if (!info) { gate('This invite doesn’t work', 'It may have been cancelled. Ask your admin for a new link. <a href="#/">Go home</a>'); return; }
   if (info.used) { const k = await api.rpc('accept_invite', {t: tok, my_name: S.name}).catch(() => null); if (k) { location.replace('#/'); return; } gate('This invite was already used', 'Invites work once. Ask your admin for a new link. <a href="#/">Go home</a>'); return; }
-  const what = info.kind === 'admin' ? 'an <b>admin</b>: you’ll see every client calendar, add users and post announcements to users' : 'a <b>user</b>: you’ll work on the client calendars your admin picked';
+  const fresh = S.realRole !== 'none';
+  const what = info.kind === 'admin' ? 'an <b>admin</b>. You’ll start with your own empty account: no client calendars, no users and an empty planner' : 'a <b>user</b> on ' + esc(info.from) + '’s team';
   $('#app').innerHTML = '<div class="center"><div class="card gate"><h1>You’re invited</h1><p class="hint">' + esc(info.from) + ' invited you to join as ' + what + '.</p>'
-    + (['superadmin', 'admin'].includes(S.realRole) ? '<p class="hint">You already have ' + ROLE_LABEL[S.realRole].toLowerCase() + ' access in this browser.</p>' : '')
-    + '<p class="hint">Joining as <b>' + esc(S.name) + '</b>. <button class="linkbtn" data-rename>Not you?</button></p><button class="btn primary" id="accept">Accept invite</button></div></div>';
+    + (fresh ? '<p class="hint">This browser is signed in as <b>' + esc(S.name || 'someone') + '</b>. Accepting creates a <b>new account</b> here; ' + esc(S.name || 'that account') + ' isn’t changed. To go back to it later, open its sign-in link. Using a private window keeps both open.</p>' : '')
+    + '<div class="field"><label for="inv-name">Your name</label><input id="inv-name" maxlength="80" value="' + (fresh ? '' : esc(S.name)) + '" placeholder="e.g. Maria Santos"></div>'
+    + '<button class="btn primary" id="accept">' + (fresh ? 'Create new account and join' : 'Accept invite') + '</button></div></div>';
   $('#accept').addEventListener('click', async () => {
+    const name = $('#inv-name').value.trim(); if (!name) { toast('Enter your name.'); return; }
     $('#accept').disabled = true;
-    try { const k = await api.rpc('accept_invite', {t: tok, my_name: S.name}); if (!k) throw new Error('This invite was already used.'); await refreshAccess(); subscribeAnns(); loadAnns(); toast('Welcome! You’re now ' + (k === 'admin' ? 'an admin.' : 'a user.')); location.replace('#/'); }
-    catch (e) { toast(errMsg(e)); $('#accept').disabled = false; }
+    try {
+      if (fresh) {
+        await sb.auth.signOut({scope: 'local'});
+        const r = await sb.auth.signInAnonymously(); if (r.error) throw r.error;
+        S.user = r.data.session.user;
+      }
+      const k = await api.rpc('accept_invite', {t: tok, my_name: name}); if (!k) throw new Error('This invite was already used.');
+      try { localStorage.setItem('cc-name', name); sessionStorage.removeItem('cc-as'); localStorage.removeItem('cc-viewas'); } catch (e) {}
+      history.replaceState(null, '', base() + '#/'); location.reload();
+    } catch (e) { toast(e.message && !e.code ? e.message : errMsg(e)); $('#accept').disabled = false; }
   });
 }
 async function renderJoin(tok) {
@@ -851,7 +864,7 @@ function renderSettings() {
     + S.members.map(m => personRow({name: m.display_name || 'Unnamed', is_me: m.user_id === S.user.id}, ({owner: 'Created this calendar', admin: 'User · can edit', reviewer: 'Client · can approve', viewer: 'Can view'})[m.role] || m.role,
         m.user_id !== S.user.id && !S.preview && (isAdminUp() || m.role === 'reviewer' || m.role === 'viewer') ? '<button class="btn sm danger" data-rm-member="' + esc(m.user_id) + '" data-name="' + esc(m.display_name || 'this person') + '">Remove</button>' : '')).join('')
     + '</div><p class="hint">' + (isAdminUp() ? 'Users are given calendars on the <a href="#/users">Users</a> page. ' : '') + 'Clients join through the client link.</p><div class="row-end"><button class="btn" data-share>' + ico('link') + 'Client link</button></div></div>'
-    + '<div class="card"><h2>Delete calendar</h2><p class="hint">Deletes every post, comment and approval in this calendar. This can’t be undone.</p><div class="row-end"><button class="btn danger" id="delCal">Delete this calendar</button></div></div></div></div>');
+    + (canDeleteWs() ? '<div class="card"><h2>Delete calendar</h2><p class="hint">Deletes every post, comment and approval in this calendar. This can’t be undone.</p><div class="row-end"><button class="btn danger" id="delCal">Delete this calendar</button></div></div>' : '') + '</div></div>');
   $('#setForm').addEventListener('submit', async e => {
     e.preventDefault();
     const th = THEME_KEYS.map((k, i) => [($('[data-theme-i="' + i + '"]').value || '').trim() || 'Theme ' + (i + 1), k]);
@@ -871,7 +884,7 @@ function renderSettings() {
     try { S.ws = await api.q(sb.from('workspaces').update({logo_path: path}).eq('id', w.id).select().single()); toast('Logo updated.'); renderSettings(); } catch (err) { toast(errMsg(err)); }
   });
   const rm = $('#s-logo-rm'); if (rm) rm.addEventListener('click', async () => { try { S.ws = await api.q(sb.from('workspaces').update({logo_path: ''}).eq('id', w.id).select().single()); renderSettings(); } catch (err) { toast(errMsg(err)); } });
-  $('#delCal').addEventListener('click', () => {
+  if ($('#delCal')) $('#delCal').addEventListener('click', () => {
     modal('<h2>Delete ' + esc(w.name) + '?</h2><p class="hint">This deletes ' + S.posts.length + ' posts with their comments and approvals. Type the client name to confirm.</p><input id="delName" aria-label="Client name" placeholder="' + esc(w.name) + '"><div class="row-end"><button class="btn" data-mclose>Cancel</button><button class="btn danger solid" id="delGo" disabled>Delete calendar</button></div>');
     $('#delName').addEventListener('input', e => { $('#delGo').disabled = e.target.value.trim() !== w.name.trim(); });
     $('#delGo').addEventListener('click', async () => {
@@ -1217,7 +1230,6 @@ document.addEventListener('click', e => {
   else if (d.copy) { const el = $(d.copy); if (!el) return; let pr; try { pr = navigator.clipboard.writeText(el.value); } catch (er) { pr = Promise.reject(er); } pr.then(() => toast('Copied.'), () => { el.focus(); el.select(); toast('Copying is blocked here. The text is selected so you can copy it.'); }); }
   else if (d.revoke) confirmBox('Cancel this invite?', 'The link will stop working.', 'Cancel invite', async () => { await api.rpc('revoke_invite', {t: d.revoke}); toast('Invite cancelled.'); location.hash === '#/admins' ? renderAdmins() : renderUsers(); });
   else if (d.delCal) confirmDeleteCal(d.delCal, d.name, d.posts);
-  else if (d.makeAdmin) confirmBox('Make ' + d.name + ' an admin?', esc(d.name) + ' will see every client calendar, manage users up to their limit and post announcements to users. Their sign-in link stays the same.', 'Make admin', async () => { await api.rpc('make_admin', {uid: d.makeAdmin}); toast(d.name + ' is now an admin.'); renderAdmins(); });
   else if (d.rmAdmin) confirmBox('Remove ' + d.name + ' as admin?', esc(d.name) + ' will lose admin access right away. They keep any calendars they created.', 'Remove admin', async () => { await api.rpc('remove_admin', {uid: d.rmAdmin}); toast('Admin removed.'); renderAdmins(); });
   else if (d.rmUser) confirmBox('Remove ' + d.name + '?', esc(d.name) + ' will lose access to all their calendars right away. Their posts and comments stay.', 'Remove user', async () => { await api.rpc('remove_user', {uid: d.rmUser}); toast('User removed.'); renderUsers(); });
   else if (d.editUser) editUser(d.editUser);
