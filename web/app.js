@@ -222,7 +222,8 @@ function sidebar(active) {
       h += '<p class="nav-h">Overview</p>' + navLink('#/', 'dash', 'Dashboard', active === 'home') + navLink('#/calendars', 'cal', 'Client calendars', active === 'cals')
         + '<p class="nav-h">People</p>' + (r === 'superadmin' ? navLink('#/admins', 'shield', 'Admins', active === 'admins') : '') + navLink('#/users', 'users', 'Users', active === 'users')
         + '<p class="nav-h">Communication</p>' + navLink('#/announcements', 'mega', 'Announcements', active === 'anns', annBadge)
-        + '<p class="nav-h">Community</p>' + navLink('#/community', 'globe', 'Community', active === 'community') + navLink('#/community-admin', 'gear', 'Community admin', active === 'cadmin', S.pendingBiz ? '<span class="nb hot">' + S.pendingBiz + '</span>' : '');
+        + '<p class="nav-h">Community</p>' + navLink('#/community', 'globe', 'Community', active === 'community') + navLink('#/community-admin', 'gear', 'Community admin', active === 'cadmin', S.pendingBiz ? '<span class="nb hot">' + S.pendingBiz + '</span>' : '')
+        + '<p class="nav-h">My tools</p>' + navLink('#/notepad', 'note', 'Notepad', active === 'notepad');
     } else if (r === 'user') {
       h += '<p class="nav-h">My workspace</p>' + navLink('#/', 'dash', 'Dashboard', active === 'home') + userNav(active)
         + '<p class="nav-h">Clients</p>' + navLink('#/calendars', 'cal', 'Content planner', active === 'cals') + (has('community') ? navLink('#/community', 'globe', 'Community', active === 'community') : '') + navLink('#/announcements', 'mega', 'Announcements', active === 'anns', annBadge);
@@ -240,7 +241,7 @@ function sidebar(active) {
   return h;
 }
 function userNav(active) {
-  return (has('planner') ? navLink('#/planner', 'plan', 'Planner', active === 'planner') : '') + (has('focus') ? navLink('#/focus', 'timer', 'Focus timer', active === 'focus') : '') + (has('sops') ? navLink('#/sops', 'folder', 'SOP library', active === 'sops') : '');
+  return (has('planner') ? navLink('#/planner', 'plan', 'Planner', active === 'planner') : '') + (has('focus') ? navLink('#/focus', 'timer', 'Focus timer', active === 'focus') : '') + (has('sops') ? navLink('#/sops', 'folder', 'SOP library', active === 'sops') : '') + navLink('#/notepad', 'note', 'Notepad', active === 'notepad');
 }
 function shell(active, title, sub, actions, body) {
   const viewbar = S.preview
@@ -301,7 +302,7 @@ function refreshSideBadges() {
   const act = side.querySelector('[aria-current="page"]'), key = act ? act.getAttribute('href') : '';
   side.innerHTML = sidebar(keyFor(key));
 }
-const keyFor = href => ({'#/': 'home', '#/calendars': 'cals', '#/admins': 'admins', '#/users': 'users', '#/announcements': 'anns', '#/planner': 'planner', '#/focus': 'focus', '#/sops': 'sops'})[href] || (href && /\/list$/.test(href) ? 'wlist' : href && /\/approvals$/.test(href) ? 'wapp' : href && /\/settings$/.test(href) ? 'wset' : href && href.startsWith('#/c/') ? 'wcal' : '');
+const keyFor = href => ({'#/': 'home', '#/calendars': 'cals', '#/admins': 'admins', '#/users': 'users', '#/announcements': 'anns', '#/planner': 'planner', '#/focus': 'focus', '#/sops': 'sops', '#/notepad': 'notepad'})[href] || (href && /\/list$/.test(href) ? 'wlist' : href && /\/approvals$/.test(href) ? 'wapp' : href && /\/settings$/.test(href) ? 'wset' : href && href.startsWith('#/c/') ? 'wcal' : '');
 
 function renderAnnouncements() {
   if (!isTeam()) { denied(); return; }
@@ -392,7 +393,8 @@ async function renderHome(which) {
       + kpi('Client approved', T.approved, (T.posts ? Math.round(T.approved / T.posts * 100) : 0) + '% of all posts') + kpi('Waiting on clients', T.posts - T.approved, 'posts not yet approved')
       + kpi('Comments', T.comments, 'across all calendars') + '</div>'
       + (S.pendingBiz && !S.preview ? '<div class="viewbar"><span class="grow"><b>' + S.pendingBiz + ' business access request' + (S.pendingBiz === 1 ? '' : 's') + '</b> waiting for review.</span><a class="btn sm primary" href="#/community-admin">Review</a></div>' : '')
-      + '<h2 style="font-size:17px">Client calendars</h2>' + calTable(list));
+      + '<div id="corkSlot"></div><h2 style="font-size:17px">Client calendars</h2>' + calTable(list));
+    if (S.role === 'admin') EXT.home.forEach(f => f());
   } else {
     shell(which === 'cals' ? 'cals' : 'home', S.role === 'user' ? 'Content planner' : which === 'cals' ? 'Client calendars' : 'My calendars', S.role === 'client' ? 'Calendars shared with you for approval' : isAdminUp() ? '' : 'The client calendars you work on', newBtn, calTable(list));
   }
@@ -1159,7 +1161,7 @@ async function renderUserHome() {
   const priv = t => '<p class="hint">' + esc(who) + '’s ' + t + ' is private.</p>';
   shell('home', 'Dashboard', nice(today, {weekday: 'long', month: 'long', day: 'numeric'}), '',
     '<section class="hero">' + capy(face, 'heroimg') + '<div><h2>' + hi + ', ' + esc(who) + '</h2><p>' + esc(line) + '</p><div class="row-wrap">' + (has('focus') ? '<a class="btn primary" href="#/focus">Start focusing</a>' : '') + (has('planner') ? '<a class="btn" href="#/planner">Open planner</a>' : '') + (has('community') ? '<a class="btn" href="#/community">Community</a>' : '') + '</div></div></section>'
-    + '<div class="homegrid">'
+    + '<div id="corkSlot"></div><div class="homegrid">'
     + (has('planner') ? '<section class="card"><div class="ch"><h2>Today’s plan</h2><a href="#/planner" class="linkbtn">Planner</a></div>' + (own ? '<div class="plist">' + (plans.length ? plans.map(i => planItem(i, true)).join('') : '<p class="hint">No plans for today.</p>') + '</div>'
       + '<form id="hqAdd" class="qadd"><input id="hq-t" maxlength="160" placeholder="Add something for today" aria-label="Add a plan for today"><button class="btn primary" type="submit">Add</button></form>' : priv('planner')) + '</section>' : '')
     + (has('focus') ? '<section class="card focusmini"><div class="ch"><h2>Focus timer</h2><a href="#/focus" class="linkbtn">Open</a></div>' + (own ? '<div class="fm">' + '<img class="capy fmimg" data-pomo-pose data-pose="' + pomoPose() + '" src="capy/' + pomoPose() + '.webp" alt=""><div><div class="tmid" data-pomo-time>' + mmss(pomoLeft()) + '</div><div class="hint" data-pomo-msg>' + CAPY_MSG[pomoPose()] + '</div></div></div>'
@@ -1168,7 +1170,7 @@ async function renderUserHome() {
     + '<section class="card"><div class="ch"><h2>Content planner</h2><a href="#/calendars" class="linkbtn">All calendars</a></div><p class="hint">' + cals.length + ' of ' + CLIENT_CAP + ' client calendars · ' + pend + ' post' + (pend === 1 ? '' : 's') + ' waiting on clients</p>'
     + (cals.length ? '<div class="qcals">' + cals.slice(0, 5).map(c => '<a class="qc" href="#/c/' + esc(c.id) + '">' + logoHTML(c) + '<span><b>' + esc(c.name) + '</b><span class="hint">' + c.approved + ' of ' + c.posts + ' approved</span></span></a>').join('') + '</div>' : '') + '</section>'
     + '</div>');
-  pomoPaint();
+  pomoPaint(); EXT.home.forEach(f => f());
   if ($('#hqAdd')) $('#hqAdd').addEventListener('submit', async e => {
     e.preventDefault(); const t = $('#hq-t').value.trim(); if (!t) return;
     try { const r = await api.q(sb.from('planner_items').insert({date: today, title: t}).select().single()); PL.items.push(r); renderUserHome(); } catch (err) { toast(errMsg(err)); }
@@ -1282,10 +1284,10 @@ document.addEventListener('keydown', e => {
 document.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's' && S.open) { e.preventDefault(); savePost(); } });
 
 // ---------------------------------------------------------------- extension points (community.js)
-const EXT = {routes: []};
+const EXT = {routes: [], home: []};
 window.CapyHQ = {
   S, api, get sb() { return sb; }, $, esc, ico, IC, capy, shell, modal, closeModal, confirmBox, toast, errMsg, denied, nice, fmtWhen, ago, uuid,
-  safeURL, hostOf, initials, has, isTeam, isAdminUp, userOnly, featureOff, previewNote, refreshAccess, route, routes: EXT.routes, CFG
+  safeURL, hostOf, initials, has, isTeam, isAdminUp, userOnly, featureOff, previewNote, refreshAccess, route, routes: EXT.routes, home: EXT.home, CFG
 };
 window.addEventListener('DOMContentLoaded', boot);
 })();
