@@ -351,6 +351,19 @@ function newCalBtn() {
   if (S.role === 'user') return S.clients >= CLIENT_CAP ? '<span class="pill warn">' + CLIENT_CAP + ' of ' + CLIENT_CAP + ' clients</span>' : '<span class="hint">' + S.clients + ' of ' + CLIENT_CAP + ' clients</span><button class="btn primary" data-newcal>+ New calendar</button>';
   return '<button class="btn primary" data-newcal>+ New calendar</button>';
 }
+// Delete a client calendar after typing its name (admins, from the calendar list).
+function confirmDeleteCal(id, name, posts) {
+  modal('<h2>Delete ' + esc(name) + '?</h2><p class="hint">This deletes the calendar with its ' + posts + ' post' + (posts == 1 ? '' : 's') + ', comments, approvals and client link. This can’t be undone. Type the client name to confirm.</p><input id="delName" aria-label="Client name" placeholder="' + esc(name) + '"><div class="row-end"><button class="btn" data-mclose>Cancel</button><button class="btn danger solid" id="delGo" disabled>Delete calendar</button></div>');
+  $('#delName').addEventListener('input', e => { $('#delGo').disabled = e.target.value.trim() !== String(name).trim(); });
+  $('#delGo').addEventListener('click', async () => {
+    $('#delGo').disabled = true;
+    try {
+      const gone = await api.q(sb.from('workspaces').delete().eq('id', id).select('id'));
+      if (!gone.length) throw new Error('You can’t delete this calendar.');
+      closeModal(); toast(name + ' deleted.'); route();
+    } catch (err) { toast(err.message && !err.code ? err.message : errMsg(err)); $('#delGo').disabled = false; }
+  });
+}
 function calTable(list) {
   if (!list.length) return '<div class="empty">' + (isTeam() ? 'No client calendars yet. Click <b>New calendar</b> to add one.' : 'No calendars yet.') + '</div>';
   return '<div class="tablewrap"><table><thead><tr><th>Client</th><th class="num">Posts</th><th class="num hide-sm">Ready</th><th>Client approved</th><th class="num hide-sm">Designs</th><th class="hide-sm">Next post</th><th class="hide-sm">Last activity</th><th></th></tr></thead><tbody>'
@@ -359,7 +372,7 @@ function calTable(list) {
         + '<td class="num">' + c.posts + '</td><td class="num hide-sm">' + c.ready + '</td>'
         + '<td><div class="row-wrap" style="flex-wrap:nowrap"><div class="bar" style="flex:1"><i style="width:' + pct + '%"></i></div><span class="hint" style="white-space:nowrap">' + c.approved + ' of ' + c.posts + '</span></div></td>'
         + '<td class="num hide-sm">' + c.designs + '</td><td class="hide-sm">' + (c.next_date ? esc(nice(c.next_date)) : '<span class="hint">None</span>') + '</td>'
-        + '<td class="hide-sm">' + esc(ago(c.last_activity)) + '</td><td class="num"><a class="btn sm" href="#/c/' + esc(c.id) + '">Open</a></td></tr>'; }).join('')
+        + '<td class="hide-sm">' + esc(ago(c.last_activity)) + '</td><td class="num"><div class="row-wrap" style="flex-wrap:nowrap;justify-content:flex-end"><a class="btn sm" href="#/c/' + esc(c.id) + '">Open</a>' + (isAdminUp() && !S.preview ? '<button class="btn sm danger" data-del-cal="' + esc(c.id) + '" data-name="' + esc(c.name) + '" data-posts="' + (c.posts || 0) + '">Delete</button>' : '') + '</div></td></tr>'; }).join('')
     + '</tbody></table></div>';
 }
 async function renderHome(which) {
@@ -836,7 +849,7 @@ function renderSettings() {
     + '<div class="row-end"><button class="btn primary" type="submit">Save settings</button></div></form></div>'
     + '<div class="col"><div class="card"><h2>People with access <span class="cnt">' + S.members.length + '</span></h2><div class="ppl">'
     + S.members.map(m => personRow({name: m.display_name || 'Unnamed', is_me: m.user_id === S.user.id}, ({owner: 'Created this calendar', admin: 'User · can edit', reviewer: 'Client · can approve', viewer: 'Can view'})[m.role] || m.role,
-        m.user_id !== S.user.id && (isAdminUp() ? m.role !== 'owner' : (m.role === 'reviewer' || m.role === 'viewer')) ? '<button class="btn sm danger" data-rm-member="' + esc(m.user_id) + '" data-name="' + esc(m.display_name || 'this person') + '">Remove</button>' : '')).join('')
+        m.user_id !== S.user.id && !S.preview && (isAdminUp() || m.role === 'reviewer' || m.role === 'viewer') ? '<button class="btn sm danger" data-rm-member="' + esc(m.user_id) + '" data-name="' + esc(m.display_name || 'this person') + '">Remove</button>' : '')).join('')
     + '</div><p class="hint">' + (isAdminUp() ? 'Users are given calendars on the <a href="#/users">Users</a> page. ' : '') + 'Clients join through the client link.</p><div class="row-end"><button class="btn" data-share>' + ico('link') + 'Client link</button></div></div>'
     + '<div class="card"><h2>Delete calendar</h2><p class="hint">Deletes every post, comment and approval in this calendar. This can’t be undone.</p><div class="row-end"><button class="btn danger" id="delCal">Delete this calendar</button></div></div></div></div>');
   $('#setForm').addEventListener('submit', async e => {
@@ -1203,6 +1216,7 @@ document.addEventListener('click', e => {
   else if ('mclose' in d) closeModal();
   else if (d.copy) { const el = $(d.copy); if (!el) return; let pr; try { pr = navigator.clipboard.writeText(el.value); } catch (er) { pr = Promise.reject(er); } pr.then(() => toast('Copied.'), () => { el.focus(); el.select(); toast('Copying is blocked here. The text is selected so you can copy it.'); }); }
   else if (d.revoke) confirmBox('Cancel this invite?', 'The link will stop working.', 'Cancel invite', async () => { await api.rpc('revoke_invite', {t: d.revoke}); toast('Invite cancelled.'); location.hash === '#/admins' ? renderAdmins() : renderUsers(); });
+  else if (d.delCal) confirmDeleteCal(d.delCal, d.name, d.posts);
   else if (d.makeAdmin) confirmBox('Make ' + d.name + ' an admin?', esc(d.name) + ' will see every client calendar, manage users up to their limit and post announcements to users. Their sign-in link stays the same.', 'Make admin', async () => { await api.rpc('make_admin', {uid: d.makeAdmin}); toast(d.name + ' is now an admin.'); renderAdmins(); });
   else if (d.rmAdmin) confirmBox('Remove ' + d.name + ' as admin?', esc(d.name) + ' will lose admin access right away. They keep any calendars they created.', 'Remove admin', async () => { await api.rpc('remove_admin', {uid: d.rmAdmin}); toast('Admin removed.'); renderAdmins(); });
   else if (d.rmUser) confirmBox('Remove ' + d.name + '?', esc(d.name) + ' will lose access to all their calendars right away. Their posts and comments stay.', 'Remove user', async () => { await api.rpc('remove_user', {uid: d.rmUser}); toast('User removed.'); renderUsers(); });
